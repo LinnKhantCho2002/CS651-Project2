@@ -1,0 +1,58 @@
+{
+  "date": "2026-10-27T19:03:02.473648+00:00",
+  "project": "roomwise-cs651-lcho",
+  "region": "us-west1",
+  "url": "https://roomwise-348532082235.us-west1.run.app",
+  "revision": "roomwise-00004-xww",
+  "image": "us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:sprint1-20261027-v3",
+  "scaling": {
+    "minimumInstances": 0,
+    "maximumInstances": 1,
+    "minimumNote": "No minimum configured; default zero"
+  },
+  "traffic": [
+    {
+      "latestRevision": true,
+      "percent": 100,
+      "revisionName": "roomwise-00004-xww"
+    }
+  ],
+  "checks": {
+    "/": {
+      "status": 200
+    },
+    "/app.html": {
+      "status": 200
+    },
+    "/privacy.html": {
+      "status": 200
+    },
+    "/api/health": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "service": "roomwise",
+        "authConfigured": true,
+        "photosConfigured": true,
+        "photoStore": "ephemeral-single-process"
+      }
+    },
+    "/api/config": {
+      "status": 200,
+      "keys": [
+        "firebase",
+        "photosConfigured",
+        "signInConfigured"
+      ],
+      "configured": true,
+      "containsClientSecret": false
+    },
+    "/api/me": {
+      "status": 401
+    },
+    "invalidToken": {
+      "status": 401
+    }
+  },
+  "ready": true
+}

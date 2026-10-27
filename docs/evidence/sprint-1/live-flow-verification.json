@@ -1,0 +1,42 @@
+{
+  "date": "2026-10-27",
+  "liveUrl": "https://roomwise-348532082235.us-west1.run.app",
+  "twoDistinctVerifiedFirebaseUsers": true,
+  "educationUidMatchesAcrossOrigins": true,
+  "localEducationImport": [
+    {
+      "alt": "sample-room.png",
+      "height": 1024,
+      "loaded": true,
+      "width": 1536
+    }
+  ],
+  "cloudPersonalImport": [
+    {
+      "alt": "sample-room.png",
+      "height": 1024,
+      "loaded": true,
+      "width": 1536
+    }
+  ],
+  "cloudEducationImport": [
+    {
+      "alt": "sample-room.png",
+      "height": 1024,
+      "loaded": true,
+      "width": 1536
+    }
+  ],
+  "cloudSignoutClearsPhotosAndSavedLayout": true,
+  "cloudConsentCancellationRecovered": true,
+  "timeoutAndProvider403": "covered by isolated automated provider tests, not a live provider fault",
+  "finalRevision": "roomwise-00004-xww",
+  "finalRevisionEducationImport": [
+    {
+      "alt": "sample-room.png",
+      "width": 1536,
+      "height": 1024,
+      "loaded": true
+    }
+  ]
+}

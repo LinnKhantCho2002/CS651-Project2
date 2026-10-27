@@ -1,0 +1,29 @@
+{
+  "name": "roomwise",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run build && concurrently --kill-others --names web,api \"npm run dev --workspace frontend\" \"npm run dev --workspace backend\"",
+    "build": "npm run build --workspace frontend",
+    "start": "npm start --workspace backend",
+    "test": "npm test --workspace backend",
+    "check": "npm run build && npm test",
+    "doctor": "node --env-file-if-exists=.env scripts/doctor.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "10.0.6"
+  },
+  "overrides": {
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "1.14.6"
+    }
+  }
+}

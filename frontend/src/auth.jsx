@@ -1,0 +1,96 @@
+import React, {createContext, useContext, useEffect, useState} from 'react';
+import {getApps, initializeApp} from 'firebase/app';
+import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut} from 'firebase/auth';
+let initialization;
+async function getClient() {
+  if (!initialization) initialization = (async () => {
+    const response = await fetch('/api/config');
+    if (!response.ok) throw new Error('Roomwise could not load sign-in settings. Refresh to try again.');
+    const config = await response.json();
+    if (!config.firebase) return {auth: null, config};
+    const app = getApps()[0] || initializeApp(config.firebase), auth = getAuth(app);
+    await auth.authStateReady();
+    let loginError = '';
+    const currentUrl = new URL(location.href), result = currentUrl.searchParams.get('signin');
+    if (result) {
+      currentUrl.searchParams.delete('signin'); history.replaceState(null, '', currentUrl);
+      if (result === 'complete') {
+        try {
+          const response = await fetch('/api/auth/credential', {method: 'POST'}), body = await response.json();
+          if (!response.ok) throw new Error(body.error?.message || 'Your sign-in expired. Please try again.');
+          await signInWithCredential(auth, GoogleAuthProvider.credential(body.idToken));
+        } catch (error) {loginError = error.code ? authMessage(error) : error.message;}
+      } else loginError = result === 'canceled' ? 'Sign-in was canceled. You can try again.' : 'Your sign-in could not be completed. Please try again.';
+    }
+    return {auth, config, loginError};
+  })();
+  return initialization;
+}
+export function authMessage(error) {
+  const messages = {'auth/popup-closed-by-user': 'Sign-in was canceled. You can try again.', 'auth/cancelled-popup-request': 'Sign-in was canceled. You can try again.', 'auth/popup-blocked': 'Allow the Google sign-in popup and try again.', 'auth/unauthorized-domain': 'This website needs to be added to Firebase authorized domains.', 'auth/network-request-failed': 'Google could not be reached. Check your connection and try again.'};
+  return messages[error.code] || 'Sign-in could not be completed. Check the project configuration and try again.';
+}
+export async function apiRequest(path, {binary = false, ...options} = {}) {
+  const {auth} = await getClient(), user = auth?.currentUser;
+  if (!user) throw new Error('Sign in to continue.');
+  let response;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    response = await fetch(path, {...options, headers: {...options.headers, Authorization: `Bearer ${await user.getIdToken(attempt > 0)}`}});
+    if (response.status !== 401) break;
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const error = new Error(body.error?.message || 'The request failed. Please try again.');
+    error.code = body.error?.code; error.status = response.status; throw error;
+  }
+  if (response.status === 204) return null;
+  return binary ? response.blob() : response.json();
+}
+const Session = createContext(null);
+export const useSession = () => useContext(Session);
+export function AuthProvider({children}) {
+  const [state, setState] = useState({loading: true, user: null, configured: false, photosConfigured: false, error: ''});
+  useEffect(() => {
+    let disposed = false, unsubscribe;
+    getClient().then(({auth, config, loginError = ''}) => {
+      if (disposed) return;
+      if (!auth) return setState({loading: false, user: null, configured: false, photosConfigured: config.photosConfigured, error: ''});
+      unsubscribe = onAuthStateChanged(auth, user => setState({loading: false, user, configured: true, photosConfigured: config.photosConfigured, error: loginError}));
+    }).catch(error => {if (!disposed) setState(previous => ({...previous, loading: false, error: error.message}));});
+    return () => {disposed = true; unsubscribe?.();};
+  }, []);
+  async function login() {
+    const {auth, config} = await getClient();
+    if (!auth) throw new Error('Google sign-in needs Firebase configuration. See the local setup guide.');
+    if (config.signInConfigured) {
+      const response = await fetch('/api/auth/start', {method: 'POST'}), body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message || 'Google sign-in could not be started.');
+      location.assign(body.authorizationUrl); return {redirecting: true};
+    }
+    const provider = new GoogleAuthProvider(); provider.setCustomParameters({prompt: 'select_account'});
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (error) {throw new Error(authMessage(error));}
+  }
+  async function logout() {
+    const {auth} = await getClient();
+    try {await apiRequest('/api/photos/connection', {method: 'DELETE'});} finally {if (auth) await signOut(auth);}
+  }
+  return <Session.Provider value={{...state, login, logout}}>{children}</Session.Provider>;
+}
+export function SessionBar() {
+  const session = useSession(), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  const [verifiedUser, setVerifiedUser] = useState(null), [verificationError, setVerificationError] = useState('');
+  useEffect(() => {
+    let disposed = false;
+    setVerifiedUser(null); setVerificationError('');
+    if (session.user) apiRequest('/api/me').then(({user}) => {
+      if (disposed) return;
+      if (user.uid !== session.user.uid) throw new Error('The signed-in account could not be confirmed. Sign out and try again.');
+      setVerifiedUser(user);
+    }).catch(error => {if (!disposed) setVerificationError(error.message);});
+    return () => {disposed = true;};
+  }, [session.user?.uid]);
+  async function leave() {setBusy(true); try {await session.logout();} catch {setMessage('Signed out. The server connection could not be cleared and will expire automatically.');} finally {setBusy(false);}}
+  return <section className="panel session-bar" aria-label="Roomwise account" data-verified-uid={verifiedUser?.uid}><div><strong>{session.loading ? 'Checking your account…' : session.user ? session.user.displayName || session.user.email || 'Signed in' : 'Explore the example room'}</strong><p className="small muted mb-0">{session.user ? session.user.email : session.configured ? 'Sign in to import your room photos.' : 'Google sign-in needs setup. The example editor is ready to explore.'}</p>{session.user && <p className="small mb-0" role="status">{verificationError || (verifiedUser ? 'Account verified.' : 'Verifying your account…')}</p>}{(message || session.error) && <p role="status">{message || session.error}</p>}</div>{session.user ? <button className="btn btn-outline-primary" disabled={busy} onClick={leave}>{busy ? 'Signing out…' : 'Sign out'}</button> : <a className="btn btn-outline-primary" href="login.html">Sign in</a>}</section>;
+}

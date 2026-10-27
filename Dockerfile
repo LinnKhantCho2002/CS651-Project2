@@ -1,0 +1,21 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/package.json
+COPY backend/package.json backend/package.json
+RUN npm ci
+COPY frontend frontend
+RUN npm run build
+
+FROM node:24-bookworm-slim AS runtime
+ENV NODE_ENV=production PORT=8080
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/package.json
+COPY backend/package.json backend/package.json
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build /app/frontend/dist frontend/dist
+COPY backend/src backend/src
+USER node
+EXPOSE 8080
+CMD ["node", "backend/src/server.js"]

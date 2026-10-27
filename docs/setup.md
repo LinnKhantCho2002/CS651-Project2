@@ -1,0 +1,67 @@
+# Local setup
+
+## Baseline
+
+1. Use Node 24.12+ (the `.nvmrc` selects Node 24), then run `npm ci` at the repository root.
+2. Copy `.env.example` to `.env`. Keep `.env` local; the root ignore file excludes it.
+3. Run `npm run dev` and open `http://localhost:8080`. The example room can be edited before cloud configuration.
+4. Run `npm run doctor` to see which configuration groups are missing. A “present” result checks values, not provider permissions.
+
+Both frontend and backend use port 8080 through Express. Do not open the HTML files directly. If port 8080 is busy, choose another `PORT`, update `APP_ORIGIN` and `GOOGLE_PHOTOS_REDIRECT_URI`, and register the corresponding OAuth callback. Use `localhost` consistently; `127.0.0.1` is a different origin.
+
+## Firebase sign-in (RW-03/RW-04/RW-07)
+
+The configured Sprint 1 project is `roomwise-cs651-lcho`, owned by the education account. Use its existing Firebase app and OAuth clients rather than creating replacements. Public configuration is available through the running app; client secrets stay outside Git and in Cloud Secret Manager.
+
+1. Register a Firebase web application. Put its public `apiKey`, `authDomain`, `projectId`, and `appId` into the matching `FIREBASE_*` variables.
+2. Enable Google as an Authentication provider. Add `localhost` and the eventual deployment host to authorized domains. Configure the provider support email.
+3. Give the Express process Application Default Credentials for the same project. Locally, use `gcloud auth application-default login` with appropriate permissions and set `GOOGLE_CLOUD_QUOTA_PROJECT` to the intended project, or set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account file kept outside the repository. Never put that file under `frontend/` or inside the image.
+4. For full-page sign-in across browsers, configure `GOOGLE_SIGN_IN_CLIENT_ID`, `GOOGLE_SIGN_IN_CLIENT_SECRET`, and `GOOGLE_SIGN_IN_REDIRECT_URI` using the Firebase Google provider's web OAuth client. Add these exact sign-in callbacks on that client: `http://localhost:8080/api/auth/callback` and the deployed `/api/auth/callback`. Keep this separate from the Photos client and its `/api/photos/oauth/callback`.
+5. Restart the app and use Google sign-in. The server requests identity scopes only, validates state/PKCE/browser nonce and the Google ID token's audience/nonce, then issues a one-use 60-second HttpOnly ticket. React redeems it via a same-origin POST and calls Firebase `signInWithCredential`. Firebase issues the ID token used by `/api/me` and protected API routes. The workspace shows **Account verified.** only after `/api/me` confirms the same UID.
+6. When only the public Firebase settings are present, popup sign-in remains available for browsers that support it. Full-page sign-in requires the server web client settings above; it does not depend on a cross-site Firebase auth iframe.
+7. Repeat with a second independent account and verify missing/invalid tokens are rejected. Sign-out must clear the workspace and photo previews.
+
+Firebase settings returned by `/api/config` are public web configuration. The backend never returns its credentials or the Photos OAuth client secret. Sign-in requests only Firebase identity; Photos consent remains separate.
+
+The admin middleware checks a verified Firebase custom claim `admin === true`. No admin claim provisioning, customer database, or admin interface is implemented. Never trust a client-supplied admin flag or UID.
+
+## Google Photos (RW-05/RW-06/RW-08)
+
+1. Enable Google Photos Picker API in the intended Google project.
+2. Configure the OAuth consent screen, app/home/privacy information, and testing audience as required by Google. Enroll two independent test accounts and prepare instructor access before a demonstration. Resolve any provider verification requirements.
+3. Create a **Web application** OAuth client, separate from Firebase's sign-in consent.
+4. Register this exact development redirect URI:
+
+   `http://localhost:8080/api/photos/oauth/callback`
+
+5. Put the web client ID and secret into `GOOGLE_PHOTOS_CLIENT_ID` and `GOOGLE_PHOTOS_CLIENT_SECRET`; keep the redirect URI aligned with `.env.example`. Restart the server.
+6. Sign in to Roomwise, click **Connect Google Photos**, explicitly grant `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`, and return to the workspace.
+7. Click **Choose room photos**, then **Open Google Photos**. Select still photos and return to Roomwise. Picker polling follows Google's recommended interval and timeout. The API retrieves image bytes before the browser builds temporary previews.
+8. Test cancellation, timeout, denied/revoked permission, a newly added Google Photos image, and a second independent account. Selected videos are ignored. At most 12 still images, each at most 12 MB, are retrieved at a maximum preview size of 1600 × 1600.
+
+The OAuth callback validates a single-use state, PKCE verifier, and an HttpOnly browser nonce before associating consent with the Firebase user who initiated it. Connect in one tab at a time; starting another connection replaces the pending browser nonce. No tokens are returned to the frontend. Online access expires; reconnect when requested. Disconnect removes Roomwise's in-memory connection and sessions; revoke the app's Google account permissions separately if desired.
+
+## Instructor access preparation
+
+The OAuth app is **External / Testing**. Both the education and personal test accounts were enrolled and tested. The instructor's exact Google account is not known, so no instructor access test is claimed.
+
+Before demonstrating: obtain the exact Google account the instructor will use; add it under Google Auth Platform → Audience → Test users in `roomwise-cs651-lcho`; verify both callback registrations and Firebase authorized domains; have the instructor sign in and explicitly grant selected-item Photos access. Google may show an unverified test-app notice. Do not move to Production or claim Google verification merely to remove that notice. Testing consent/online tokens can expire; reconnect when asked. The app can import a newly uploaded sample photo; do not require sharing private library images. Review Google's verification requirements before wider access.
+
+## Current limits
+
+- No Google/Firebase credentials are committed. The local `.env` and server-side Secret Manager bindings are configured for `roomwise-cs651-lcho`; values are excluded from Git. Local automated tests use isolated injected providers, never a runtime demo login.
+- OAuth tokens/connections are process-local and expire; restart requires reconnecting. A shared, encrypted token/session store is required before multiple backend instances or durable connections.
+- Photos cleanup is attempted after successful retrieval, cancellation, disconnect, or sign-out. Network failure/restart may leave a provider session until it expires. Previews are browser object URLs, revoked when cleared or the component unmounts.
+- Signed-out visitors can edit the public illustrative room. The editor remounts on account changes, clearing tab-local saved layouts. Nothing is saved to Firestore yet.
+- Run with HTTPS for deployment; the server then uses Secure cookies. The configured full-page sign-in and Content Security Policy were checked on the deployed app with two real accounts.
+
+## Primary references
+
+- [Firebase independent-provider sign-in and browser storage guidance](https://firebase.google.com/docs/auth/web/redirect-best-practices)
+- [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-signin)
+- [Firebase ID-token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+- [Google OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server)
+- [Picker sessions](https://developers.google.com/photos/picker/guides/sessions)
+- [Picker media retrieval and authorization](https://developers.google.com/photos/picker/guides/media-items)
+
+Dependency note: the local npm 11 `npm ls` command flags Firebase Firestore's original `~1.9.0` gRPC range despite the intentional root override to `1.14.6`. The clean install, build, backend tests, container build/runtime, and audit pass. Firestore is not used by the current browser code; reassess the override with future SDK upgrades.
