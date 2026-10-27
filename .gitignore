@@ -1,0 +1,13 @@
+node_modules/
+frontend/dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+tmp/
+output/
+credentials/
+*-key.json
+service-account*.json
+.playwright-mcp/

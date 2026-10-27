@@ -1,0 +1,91 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {apiRequest, useSession} from './auth.jsx';
+
+export function PhotoImportPanel() {
+  const {user, photosConfigured} = useSession();
+  const [connection, setConnection] = useState(null), [selection, setSelection] = useState(null), [photos, setPhotos] = useState([]);
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [phase, setPhase] = useState('idle');
+  const generation = useRef(0), previews = useRef([]), currentSelection = useRef(null);
+  const clearPreviews = () => {for (const url of previews.current) URL.revokeObjectURL(url); previews.current = []; setPhotos([]);};
+  useEffect(() => {
+    let disposed = false;
+    if (user) apiRequest('/api/photos/connection').then(value => {if (!disposed) setConnection(value);}).catch(error => {if (!disposed) setMessage(error.message);});
+    const result = new URLSearchParams(location.search).get('photos');
+    if (result) {
+      const messages = {
+        connected: 'Google Photos is connected. Choose the photos you want to share.',
+        canceled: 'Photos connection was canceled. You can try again.',
+        failed: 'Google Photos could not be connected. Please try connecting again.',
+      };
+      setMessage(messages[result] || 'Check your Google Photos connection and try again.');
+      const url = new URL(location.href); url.searchParams.delete('photos'); history.replaceState(null, '', url);
+    }
+    return () => {
+      disposed = true; generation.current++;
+      for (const url of previews.current) URL.revokeObjectURL(url); previews.current = [];
+      if (currentSelection.current) apiRequest(`/api/photos/sessions/${encodeURIComponent(currentSelection.current)}`, {method: 'DELETE'}).catch(() => {});
+    };
+  }, [user?.uid]);
+  useEffect(() => {
+    if (!selection) return;
+    let disposed = false, timer, deadline = selection.expiresAt;
+    const ticket = generation.current, loaded = [];
+    async function tick() {
+      if (Date.now() >= deadline) {
+        setPhase('idle'); setMessage('Photo selection timed out. Choose photos again.');
+        apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'}).catch(() => {});
+        currentSelection.current = null; setSelection(null); return;
+      }
+      try {
+        const status = await apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`);
+        if (disposed || ticket !== generation.current) return;
+        deadline = Math.min(deadline, status.expiresAt);
+        if (!status.mediaItemsSet) {timer = setTimeout(tick, status.pollIntervalMs); return;}
+        setPhase('loading');
+        const data = await apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}/items`);
+        // Publish previews together; a canceled request cannot repopulate the workspace.
+        for (const item of data.items) {
+          const blob = await apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}/items/${encodeURIComponent(item.id)}/content`, {binary: true});
+          if (disposed || ticket !== generation.current) {for (const photo of loaded) URL.revokeObjectURL(photo.url); return;}
+          loaded.push({...item, url: URL.createObjectURL(blob)});
+        }
+        if (disposed || ticket !== generation.current) {for (const photo of loaded) URL.revokeObjectURL(photo.url); return;}
+        clearPreviews(); previews.current = loaded.map(photo => photo.url); setPhotos(loaded);
+        setMessage(loaded.length ? `${loaded.length} room photo${loaded.length === 1 ? '' : 's'} imported. These previews stay in this page until you leave or sign out.` : 'No still photos were selected. Choose room photos to try again.');
+        try {await apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'});}
+        catch {if (!disposed && ticket === generation.current) setMessage('Photos imported. Session cleanup could not reach Google; the selection will expire automatically.');}
+        if (!disposed && ticket === generation.current) {currentSelection.current = null; setSelection(null); setPhase('idle');}
+      } catch (error) {
+        for (const photo of loaded) URL.revokeObjectURL(photo.url);
+        if (!disposed && ticket === generation.current) {
+          setPhase('error'); setMessage(error.message);
+          if (['PHOTOS_CONNECTION_REQUIRED', 'PHOTOS_PERMISSION_DENIED'].includes(error.code)) setConnection(previous => ({...previous, connected: false}));
+        }
+      }
+    }
+    timer = setTimeout(tick, selection.pollIntervalMs);
+    return () => {disposed = true; clearTimeout(timer);};
+  }, [selection?.id]);
+  async function connect() {
+    setBusy(true); setMessage('');
+    try {const data = await apiRequest('/api/photos/oauth/start', {method: 'POST'}); location.assign(data.authorizationUrl);}
+    catch (error) {setMessage(error.message); setBusy(false);}
+  }
+  async function cancel({announce = true} = {}) {
+    generation.current++; const id = currentSelection.current;
+    currentSelection.current = null; setSelection(null); setPhase('idle');
+    if (id) await apiRequest(`/api/photos/sessions/${encodeURIComponent(id)}`, {method: 'DELETE'}).catch(() => {});
+    if (announce) setMessage('Photo selection canceled. You can choose photos again.');
+  }
+  async function choose() {
+    setBusy(true); setMessage('');
+    try {await cancel({announce: false}); const data = await apiRequest('/api/photos/sessions', {method: 'POST'}); currentSelection.current = data.id; setSelection(data); setPhase('picking'); setMessage('Open Google Photos below, choose still photos, and return here. Your selection will load automatically.');}
+    catch (error) {setMessage(error.message);} finally {setBusy(false);}
+  }
+  async function disconnect() {
+    setBusy(true);
+    try {await cancel({announce: false}); await apiRequest('/api/photos/connection', {method: 'DELETE'}); clearPreviews(); setConnection({connected: false}); setMessage('Photos disconnected from Roomwise.');}
+    catch (error) {setMessage(error.message);} finally {setBusy(false);}
+  }
+  return <section className="panel photo-import" aria-labelledby="photo-import-title"><div className="eyebrow">YOUR ROOM PHOTOS</div><h2 id="photo-import-title">Start with the space you have.</h2><p className="muted">Choose up to 12 still photos from Google Photos. You control which photos are shared with Roomwise.</p><p><strong>Google Photos: </strong>{!user ? 'Sign in first' : !photosConfigured ? 'Needs setup' : !connection ? 'Checking connection…' : connection.connected ? 'Connected' : 'Not connected'}</p><div className="photo-actions">{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={cancel}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">The Google Photos OAuth client needs configuration before photos can be imported.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Retrieving selected image bytes…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}</figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">Photos are imported for review. The example plan below remains illustrative; photo analysis is planned for a later sprint.</p>}</section>;
+}

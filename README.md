@@ -2,39 +2,59 @@
 
 A photo and voice guided room planner extending the existing Project 1 React application.
 
-## Sprint 1: October 22–25, 2026
+Sprint 1 now runs **October 26–November 1, 2026**, rescheduled on October 27 because no team implementation was completed in the original October 22–25 window. Linn completed the catch-up implementation and acceptance checks on October 27. Original team owners and reviewer pairs remain as historical assignments; no teammate review or teammate runtime testing is claimed.
 
-[Sprint board](https://github.com/users/LinnKhantCho2002/projects/1) · [Sprint milestone](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/1)
+[Live application](https://roomwise-348532082235.us-west1.run.app) · [Sprint board](https://github.com/users/LinnKhantCho2002/projects/1) · [Milestone](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/1)
 
-Goal: reuse the existing frontend, add Express and verified Google sign-in, prove explicit Google Photos selection and image retrieval, and demonstrate the integrated flow on Cloud Run.
+## Run locally
 
-| Owner | GitHub account | Tasks |
-| --- | --- | --- |
-| Sean | @sean10203040 | #9 Frontend reuse/repository structure; #2 Express and initial deployment |
-| Shubham | @Decoy-Devil | #3 Firebase sign-in; #4 Backend token verification |
-| Priyansh | @priyanshpatel-ux | #5 Photos OAuth/Picker; #6 Image retrieval and failure handling |
-| Linn | @LinnKhantCho2002 | #7 React authentication integration; #8 Photo UI and deployed flow verification |
+Use Node 24.12 or newer and npm. From the repository root:
 
-Each issue includes its acceptance criteria, estimate, reviewer, target date, and dependencies. Owner labels preserve the split while collaborator invitations are pending.
+```sh
+npm ci
+cp .env.example .env
+npm run dev
+```
 
-## Working agreement
+Open **http://localhost:8080**. Express serves the built React pages and API from the same origin. Frontend sources rebuild automatically; refresh the page to see changes. Backend source changes restart Express. Restart after changing `.env`.
 
-- Workflow: Backlog → Ready → In Progress → Review → Done.
-- Review pairs: Sean/Shubham and Priyansh/Linn.
-- October 22: audit existing progress, confirm access/API contracts, run locally.
-- October 23: demonstrate sign-in, a protected endpoint, Picker session, and deployment.
-- October 24: integrate the deployed UI/API, retrieve image bytes, and check failures.
-- October 25: run the two-account review, attach evidence, and record carryover.
-- Link each implementation pull request to its issue. Move to Done only after review verifies acceptance criteria.
-- Use the blocked label and a comment identifying the dependency when work is blocked.
-- Capture issue-board screenshots over time and retain evidence for the course wiki.
+The example room works without credentials. Real Google sign-in and Photos access require the settings in [setup](docs/setup.md). Missing settings disable sign-in/import and produce explicit API errors; there is no runtime authentication bypass or fabricated photo result.
 
-## Scope and repository status
+```sh
+npm run doctor  # Report configuration presence without printing values
+npm run check   # Build frontend and run backend tests
+npm run build
+npm start      # Serve the built application without file watchers
+```
 
-This repository is the Project 2 workspace. Project 1 remains at [CS651-Project1-Part3](https://github.com/LinnKhantCho2002/CS651-Project1-Part3).
+## Structure
 
-Application source migration and setup instructions are tracked in #9; the sprint setup does not establish a working application or deployed service.
+| Path | Purpose |
+| --- | --- |
+| `frontend/src/workspace.jsx` | Reused Project 1 editor, SVG room canvas, measurements, comparison, tab-local save |
+| `frontend/src/components.jsx`, `public/` | Reused branding, navigation, static pages, CSS, and assets |
+| `frontend/src/auth.jsx`, `login.jsx` | Firebase Google sign-in, sign-out, account state, authenticated API client |
+| `frontend/src/PhotoImportPanel.jsx` | Separate Photos connection, selection, polling, image previews, and recovery |
+| `backend/src/app.js`, `server.js` | Express routes, static hosting, security headers, and process lifecycle |
+| `backend/src/middleware/auth.js` | Firebase ID-token verification and server-side admin claim check |
+| `backend/src/services/google-signin.js` | Identity OAuth, PKCE/nonces, short-lived one-use Firebase credential handoff |
+| `backend/src/services/photos.js` | OAuth state/PKCE, per-user Picker sessions, image-byte retrieval, cleanup |
+| `backend/test/` | Authentication, ownership, OAuth state, polling, image limits, and error checks |
+| `scripts/doctor.mjs` | Configuration readiness check |
+| `Dockerfile` | Manual build/deployment foundation; no automatic pipeline |
 
-Full Gemini photo/audio analysis, ADK planning, Firestore project CRUD, and persistent plan history are planned for later sprints. Video processing, exact reconstruction from photos, 3D rendering, and product shopping are outside the proposed scope.
+See [API contracts](docs/api.md), [architecture and later modules](docs/architecture.md), [manual deployment](docs/deployment.md), and [Sprint 1 acceptance evidence and limits](docs/sprint-1.md).
 
-Never commit API credentials, OAuth tokens, service-account keys, or local environment files. No automatic deployment pipeline is part of this setup.
+## Verified on October 27
+
+Both enrolled Google accounts completed deployed Firebase sign-in, server identity verification, separate Photos consent, Picker selection of a newly uploaded sample, backend image-byte retrieval, and a 1536 × 1024 preview. Sign-out cleared photos and saved layout state. The final Cloud Run revision is `roomwise-00004-xww`; 13 automated tests pass. See [the acceptance log](docs/sprint-1.md) for the distinction between live checks and provider fixtures.
+
+OAuth remains in **Testing**. The education and personal test accounts are enrolled; add the instructor’s exact Google account before a demonstration. The deployed app requests access only to selected Photos items.
+
+## Source and scope
+
+The frontend was copied from [CS651-Project1-Part3](https://github.com/LinnKhantCho2002/CS651-Project1-Part3), commit `62cbaa9219ada695c1e22488b97cb237e9cc9e82`. The original room canvas, furniture controls, measurement panel, shared components, static content, and assets are retained. The guest credential form is replaced with Firebase sign-in. The original source README and asset attribution are retained in [project1-source.md](docs/project1-source.md). Project 1 descends from Sean Farmer's Launchpad starter.
+
+Imported photos do not drive the illustrative room plan yet. Gemini media analysis, fresh voice briefs, ADK planning, Firestore CRUD/history, and analytics are later-sprint work. Their backend route groups return authenticated `501 NOT_IMPLEMENTED` responses. Video processing, exact reconstruction, 3D rendering, and shopping remain outside scope.
+
+Photo tokens and Picker sessions currently live in process memory. They expire on restart and are unsuitable for multiple backend instances. Do not treat this as durable storage or a production deployment. Credentials, OAuth tokens, raw media, and local environment files must stay out of Git and logs.

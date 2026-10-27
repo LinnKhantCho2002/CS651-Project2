@@ -1,0 +1,11 @@
+.git
+node_modules
+**/node_modules
+frontend/dist
+.env
+.env.*
+credentials
+tmp
+output
+**/*.log
+.playwright-mcp
