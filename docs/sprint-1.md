@@ -19,13 +19,14 @@ The October 22–25 sprint was rescheduled on October 27 because no team impleme
 
 The education account and separate personal account each completed **deployed Google sign-in → Firebase identity → separate Photos consent → Picker selection → backend retrieval → preview**. The education account also completed the flow locally. Only the project's `sample-room.png` was uploaded/selected; private library images were not selected. The newly uploaded image decoded at 1536 × 1024 in every tested flow. The backend confirmed distinct Firebase UIDs for the two accounts, and the education UID matched across local/cloud origins. Evidence JSON omits UIDs and tokens.
 
-The personal account's edited/saved layout and photo preview cleared on sign-out. A canceled education Photos consent returned a recoverable message, followed by a successful reconnect/import. Final revision `roomwise-00004-xww` was reloaded and checked after the final UI cleanup. Earlier complete two-account evidence was captured on revision `roomwise-00003-wb6`; the final revision changes only redundant login/cancel messaging.
+The personal account's deployed edited/saved layout and photo preview cleared on sign-out. The local education account also cleared its imported preview, saved layout, and verified-account marker on sign-out. A canceled education Photos consent returned a recoverable message, followed by a successful reconnect/import. Final revision `roomwise-00004-xww` was reloaded and checked after the final UI cleanup. Earlier complete two-account evidence was captured on revision `roomwise-00003-wb6`; the final revision changes only redundant login/cancel messaging.
 
 - [Two-account live results](evidence/sprint-1/live-flow-verification.json)
 - [Final deployment and HTTP checks](evidence/sprint-1/cloud-run-status.json)
 - [Final-revision education import](evidence/sprint-1/live-final-edu-import.png)
 - [Education import](evidence/sprint-1/live-edu-real-photo-import.png)
 - [Personal import](evidence/sprint-1/live-personal-real-photo-import.png)
+- [Local sign-out clears state](evidence/sprint-1/local-signout-state-cleared.png)
 - [Sign-out clears state](evidence/sprint-1/live-signout-state-cleared.png)
 - [Canceled consent recovery](evidence/sprint-1/live-photos-consent-canceled.png)
 
