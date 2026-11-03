@@ -29,3 +29,23 @@
 .photo-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px}
 .photo-grid figcaption{overflow-wrap:anywhere;font-size:.85rem;margin-top:.4rem}
 @media(max-width:575px){.session-bar{align-items:flex-start;flex-direction:column}.photo-actions .btn{width:100%}}
+
+/* Sprint 2 tools use the existing Roomwise panel, color and button styles. */
+.voice-brief,.analysis-action,.analysis-review,.project-history{margin:0 0 1.25rem}
+.recording-clock{display:flex;align-items:center;min-height:44px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.recording-clock.is-recording{color:#9e3b2e;font-weight:700}
+.voice-playback{display:block;width:min(100%,430px);margin-top:1rem}
+.review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.4rem;margin-top:1.15rem}
+.analysis-review legend,.project-list-heading h3{font-size:1.15rem;font-weight:700;margin:0 0 .65rem}
+.review-item{padding:.9rem;margin-bottom:.75rem;border:1px solid var(--line);border-radius:10px}
+.review-uncertainty{padding:.8rem 1rem;border:1px solid #e1cba7;border-radius:10px;background:#fff8ec;overflow-wrap:anywhere}
+.review-measurements{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:.65rem}
+.review-check{display:flex;align-items:center;gap:.55rem;margin:.75rem 0}
+.project-form,.project-list-heading,.project-list li{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.project-form{align-items:end}
+.project-form .form-label{flex:1 1 230px;margin:0}
+.project-list-heading{justify-content:space-between;margin-top:1.35rem}
+.project-list-heading h3{margin:0}
+.project-list{list-style:none;padding:0;margin:.75rem 0 0}
+.project-list li{justify-content:space-between;padding:.7rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+@media(max-width:650px){.review-grid{grid-template-columns:1fr}}

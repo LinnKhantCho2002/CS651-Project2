@@ -51,9 +51,23 @@ Before demonstrating: obtain the exact Google account the instructor will use; a
 
 - No Google/Firebase credentials are committed. The local `.env` and server-side Secret Manager bindings are configured for `roomwise-cs651-lcho`; values are excluded from Git. Local automated tests use isolated injected providers, never a runtime demo login.
 - OAuth tokens/connections are process-local and expire; restart requires reconnecting. A shared, encrypted token/session store is required before multiple backend instances or durable connections.
-- Photos cleanup is attempted after successful retrieval, cancellation, disconnect, or sign-out. Network failure/restart may leave a provider session until it expires. Previews are browser object URLs, revoked when cleared or the component unmounts.
+- Imported Photos selections are retained for analysis. Cleanup is attempted on replacement, cancellation, disconnect, workspace unmount or sign-out. An abrupt page exit, network failure or restart may leave a provider session until it expires. Previews are temporary browser object URLs.
 - Signed-out visitors can edit the public illustrative room. The editor remounts on account changes, clearing tab-local saved layouts. Nothing is saved to Firestore yet.
 - Run with HTTPS for deployment; the server then uses Secure cookies. The configured full-page sign-in and Content Security Policy were checked on the deployed app with two real accounts.
+
+## Sprint 2 frontend verification
+
+Run `npm run check` for the production build and backend tests. The isolated browser smoke check uses the real workspace components, native MediaRecorder with synthetic audio, and a loopback-only fixture API. It also opens the real signed-out Express app and exercises its existing editor. The test substitutes Firebase only in its separate bundle; it does not add an auth bypass to the app.
+
+With Playwright resolvable, Google Chrome installed, and Playwright WebKit installed:
+
+```sh
+node frontend/test/sprint2-smoke.mjs
+```
+
+If Playwright is provided outside the repository, set `ROOMWISE_PLAYWRIGHT_MODULE` to its module path. Set `ROOMWISE_TEST_ENGINE=chrome` or `webkit` to run one browser. Screenshots and results are written under `output/sprint-2/frontend/`.
+
+The smoke flow covers WebM/Opus and MP4 recording/playback, simulated permission denial, removal, photo selection replacement, retry/cancel, malformed analysis results, review edits and measurement confirmation, project create/reopen/update/delete, and clearing account state. This is frontend evidence against the [proposed contract](api.md#proposed-sprint-2-frontend-contract). Physical microphone/Safari acceptance and live Gemini, Firestore, and instructor access remain separate checks.
 
 ## Primary references
 

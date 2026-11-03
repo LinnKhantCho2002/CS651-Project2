@@ -1,12 +1,12 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {apiRequest, useSession} from './auth.jsx';
 
-export function PhotoImportPanel() {
+export function PhotoImportPanel({onSelectionChange, disabled = false}) {
   const {user, photosConfigured} = useSession();
   const [connection, setConnection] = useState(null), [selection, setSelection] = useState(null), [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [phase, setPhase] = useState('idle');
   const generation = useRef(0), previews = useRef([]), currentSelection = useRef(null);
-  const clearPreviews = () => {for (const url of previews.current) URL.revokeObjectURL(url); previews.current = []; setPhotos([]);};
+  const clearPreviews = () => {for (const url of previews.current) URL.revokeObjectURL(url); previews.current = []; setPhotos([]); onSelectionChange?.(null);};
   useEffect(() => {
     let disposed = false;
     if (user) apiRequest('/api/photos/connection').then(value => {if (!disposed) setConnection(value);}).catch(error => {if (!disposed) setMessage(error.message);});
@@ -52,9 +52,14 @@ export function PhotoImportPanel() {
         if (disposed || ticket !== generation.current) {for (const photo of loaded) URL.revokeObjectURL(photo.url); return;}
         clearPreviews(); previews.current = loaded.map(photo => photo.url); setPhotos(loaded);
         setMessage(loaded.length ? `${loaded.length} room photo${loaded.length === 1 ? '' : 's'} imported. These previews stay in this page until you leave or sign out.` : 'No still photos were selected. Choose room photos to try again.');
-        try {await apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'});}
-        catch {if (!disposed && ticket === generation.current) setMessage('Photos imported. Session cleanup could not reach Google; the selection will expire automatically.');}
-        if (!disposed && ticket === generation.current) {currentSelection.current = null; setSelection(null); setPhase('idle');}
+        // Retain the owned selection for analysis. Replacement, disconnect and
+        // workspace teardown still delete it; provider expiry is handled by the API.
+        if (loaded.length) onSelectionChange?.({sessionId: selection.id, items: loaded.map(({id, filename, mimeType}) => ({id, filename, mimeType}))});
+        else {
+          currentSelection.current = null;
+          apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'}).catch(() => {});
+        }
+        setSelection(null); setPhase('idle');
       } catch (error) {
         for (const photo of loaded) URL.revokeObjectURL(photo.url);
         if (!disposed && ticket === generation.current) {
@@ -79,13 +84,24 @@ export function PhotoImportPanel() {
   }
   async function choose() {
     setBusy(true); setMessage('');
-    try {await cancel({announce: false}); const data = await apiRequest('/api/photos/sessions', {method: 'POST'}); currentSelection.current = data.id; setSelection(data); setPhase('picking'); setMessage('Open Google Photos below, choose still photos, and return here. Your selection will load automatically.');}
-    catch (error) {setMessage(error.message);} finally {setBusy(false);}
+    clearPreviews(); const cleanup = cancel({announce: false}), ticket = generation.current;
+    try {
+      await cleanup;
+      if (ticket !== generation.current) return;
+      const data = await apiRequest('/api/photos/sessions', {method: 'POST'});
+      if (ticket !== generation.current) {
+        apiRequest(`/api/photos/sessions/${encodeURIComponent(data.id)}`, {method: 'DELETE'}).catch(() => {});
+        return;
+      }
+      currentSelection.current = data.id; setSelection(data); setPhase('picking');
+      setMessage('Open Google Photos below, choose still photos, and return here. Your selection will load automatically.');
+    } catch (error) {if (ticket === generation.current) setMessage(error.message);}
+    finally {if (ticket === generation.current) setBusy(false);}
   }
   async function disconnect() {
     setBusy(true);
     try {await cancel({announce: false}); await apiRequest('/api/photos/connection', {method: 'DELETE'}); clearPreviews(); setConnection({connected: false}); setMessage('Photos disconnected from Roomwise.');}
     catch (error) {setMessage(error.message);} finally {setBusy(false);}
   }
-  return <section className="panel photo-import" aria-labelledby="photo-import-title"><div className="eyebrow">YOUR ROOM PHOTOS</div><h2 id="photo-import-title">Start with the space you have.</h2><p className="muted">Choose up to 12 still photos from Google Photos. You control which photos are shared with Roomwise.</p><p><strong>Google Photos: </strong>{!user ? 'Sign in first' : !photosConfigured ? 'Needs setup' : !connection ? 'Checking connection…' : connection.connected ? 'Connected' : 'Not connected'}</p><div className="photo-actions">{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={cancel}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">The Google Photos OAuth client needs configuration before photos can be imported.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Retrieving selected image bytes…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}</figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">Photos are imported for review. The example plan below remains illustrative; photo analysis is planned for a later sprint.</p>}</section>;
+  return <section className="panel photo-import" aria-labelledby="photo-import-title"><div className="eyebrow">YOUR ROOM PHOTOS</div><h2 id="photo-import-title">Start with the space you have.</h2><p className="muted">Choose up to 12 still photos from Google Photos. You control which photos are shared with Roomwise.</p><p><strong>Google Photos: </strong>{!user ? 'Sign in first' : !photosConfigured ? 'Needs setup' : !connection ? 'Checking connection…' : connection.connected ? 'Connected' : 'Not connected'}</p><div className="photo-actions">{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={disabled || busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={disabled || busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={() => cancel()}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">The Google Photos OAuth client needs configuration before photos can be imported.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Retrieving selected image bytes…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}</figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">These photos will be used when you choose Analyze room.</p>}</section>;
 }

@@ -1,6 +1,6 @@
 # Local architecture and extension points
 
-The local implementation follows the Roomwise proposal's existing-source approach. It keeps `RoomCanvas`, `FurnitureItem`, `NumericField`, `MeasurementPanel`, `checkLayout`, `SavedLayout`, navigation, and assets. Only the account workflow and new photo-import stage are added now. Editor saving remains in memory and uses the illustrative room, even after photos are imported.
+The local implementation follows the Roomwise proposal's existing-source approach. It keeps `RoomCanvas`, `FurnitureItem`, `NumericField`, `MeasurementPanel`, `checkLayout`, `SavedLayout`, navigation, and assets. The Sprint 2 client adds recording, review, and authenticated project controls beside that editor. The existing Save layout action remains a tab preview; Save project requires a successful API response. Imported photos and reviewed observations do not generate furniture positions.
 
 ```mermaid
 flowchart LR
@@ -18,13 +18,13 @@ flowchart LR
 
 The current root `npm` workspaces provide separate frontend/backend packages without changing the original multipage `.html` URLs. Express serves the esbuild output; no separate frontend development port, proxy, or broad CORS policy is needed. Dependency versions are pinned in manifests and `package-lock.json`.
 
-## Later modules (documented seams, not implemented)
+## Sprint 2 and later modules
 
 | Module | Proposed work | Guardrails |
 | --- | --- | --- |
-| VoiceBriefRecorder | Browser microphone, playback/re-record, bounded upload | Fresh audio required for full analysis; no video; reject type/size/duration violations |
-| Analyses + AnalysisReviewPanel | Current GenAI SDK, image/audio understanding, structured observations and corrected brief | Credentials server-side; schema validation; source-image references; represent uncertainty |
-| Projects + ProjectHistory | Firestore create/list/read/update/delete under verified UID | Ownership on every operation; explicit delete; recursive child cleanup; private media object IDs if retained |
+| VoiceBriefRecorder | Implemented client microphone, playback, re-recording, and cleanup; server upload contract is proposed | Fresh audio required for analysis; cap duration/size; client limits are not security controls |
+| Analyses + AnalysisReviewPanel | Review UI and adapter exist; Gemini image/audio processing is pending | Credentials server-side; schema validation; source-image references; represent uncertainty |
+| Projects + ProjectHistory | Client controls exist; Firestore create/list/read/update/delete is pending | Ownership on every operation; explicit delete; recursive child cleanup; no browser fallback storage |
 | Planning + PlanningStatus | Pinned supported ADK package; sequential Requirements, Layout, Explanation agents | Current SDK/version feasibility check before installation; job status for slow work |
 | validateLayout | Shared deterministic bounds/overlap/confirmed door checks | Extend the original `checkLayout`; model output cannot override validation or user identity |
 | RecommendationPanel | Reasons, unresolved conflicts, prioritized action list | Ground output in reviewed inputs; explicit user action saves a version |
