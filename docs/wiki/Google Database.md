@@ -11,4 +11,4 @@ Queries: owned projects ordered by `updatedAt` descending (at most 100); direct 
 
 [API](../api.md) · [Store implementation](../../backend/src/services/projects.js) · [Live synthetic-owner CRUD evidence](../evidence/sprint-2/live-services.json) · [Database console](https://console.firebase.google.com/u/1/project/roomwise-cs651-lcho/firestore)
 
-Screenshots of real application CRUD and results for two actual team members remain a separate acceptance gate.
+[Real signed-in layout CRUD, database fields and cleanup](../sprint-2.md#deployed-application-check) were checked on November 5. Full reviewed photo/audio results for two actual team members remain a separate acceptance gate.

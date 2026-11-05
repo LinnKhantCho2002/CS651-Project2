@@ -1,0 +1,15 @@
+{
+  "time": "2026-11-05T18:52:07.786Z",
+  "revision": "roomwise-00006-pas",
+  "realSignedInAccount": true,
+  "projectCreate": true,
+  "reloadAndReopen": true,
+  "projectUpdate": true,
+  "databaseConsoleConfirmed": true,
+  "review": null,
+  "scope": "Actual application-owned layout CRUD; fresh photo/audio analysis not exercised by this browser check.",
+  "verificationProjectCleanedUp": true,
+  "controlledMissingProjectError": true,
+  "frontendErrorLogReceived": true,
+  "refreshRecovery": true
+}

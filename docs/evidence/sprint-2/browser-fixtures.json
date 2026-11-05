@@ -7,8 +7,8 @@
       "syntheticAudio": {
         "bytes": 10917,
         "mimeType": "audio/webm;codecs=opus",
-        "durationMs": 1396,
-        "serverDurationMs": 1320
+        "durationMs": 1385,
+        "serverDurationMs": 1319
       },
       "checks": [
         "permission denial/retry",
@@ -28,10 +28,10 @@
       "engine": "webkit",
       "version": "26.5",
       "syntheticAudio": {
-        "bytes": 4799,
+        "bytes": 4694,
         "mimeType": "audio/mp4; codecs=mp4a.40.2",
-        "durationMs": 1511,
-        "serverDurationMs": 1408.0000000000002
+        "durationMs": 1461,
+        "serverDurationMs": 1365.333
       },
       "checks": [
         "permission denial/retry",

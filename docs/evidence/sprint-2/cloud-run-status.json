@@ -1,0 +1,22 @@
+{
+  "time": "2026-11-05T18:55:06.583Z",
+  "service": "roomwise",
+  "project": "roomwise-cs651-lcho",
+  "region": "us-west1",
+  "url": "https://roomwise-348532082235.us-west1.run.app",
+  "revision": "roomwise-00006-pas",
+  "traffic": [
+    {
+      "percent": 100,
+      "revisionName": "roomwise-00006-pas"
+    }
+  ],
+  "image": "us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app@sha256:944e3b328efff6fbf959309b16cd635dbe8e52bcfd87547bd7c1c912048ecbd7",
+  "sourceApplicationCommit": "b39b921",
+  "memory": "1Gi",
+  "concurrency": 8,
+  "timeoutSeconds": 120,
+  "method": "manual; no auto-deployment",
+  "analyticsClientConfigured": true,
+  "analyticsServerConfigured": false
+}
