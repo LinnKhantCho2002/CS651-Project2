@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {build} from 'esbuild';
 import {createApp} from '../../backend/src/app.js';
 import {readConfig} from '../../backend/src/config.js';
+import {validateAudio} from '../../backend/src/services/media.js';
 
 // Only the isolated fixture bundle substitutes authentication. The actual app
 // bundle and backend are tested separately below with their production code.
@@ -84,7 +85,8 @@ const server = http.createServer(async (req, res) => {
       assert.deepEqual(metadata.photoSelection.itemIds, ['fixture-photo']);
       assert.ok(audio.size > 0 && /^audio\/(webm|mp4)/.test(audio.type));
       assert.ok(metadata.audio.durationMs >= 1000);
-      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs};
+      const decoded = await validateAudio({buffer: Buffer.from(await audio.arrayBuffer())});
+      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs, serverDurationMs: decoded.durationMs};
       const mode = req.headers['x-fixture-analysis-mode'];
       if (mode === 'unavailable') return send(res, 501, {error: {code: 'NOT_IMPLEMENTED', message: 'Later feature'}});
       const id = `analysis-${++serial}`; analyses.set(id, uid);
@@ -225,7 +227,7 @@ async function run(engine, browserType, options) {
     assert.equal(await button('Record voice brief').count(), 0);
     assert.equal(await page.locator('.project-history').count(), 0);
     assert.deepEqual(pageErrors, []);
-    return {engine, version: browser.version(), syntheticAudio: lastAudio, checks: ['permission denial/retry', 'native recording, playback and removal', '501 and malformed responses', 'cancel and poll', 'edited review and confirmed measurements', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+    return {engine, version: browser.version(), syntheticAudio: lastAudio, checks: ['permission denial/retry', 'native recording, playback, removal and real server audio validation', '501 and malformed responses', 'cancel and poll', 'edited review and confirmed measurements', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
   } finally {await browser.close();}
 }
 try {

@@ -18,6 +18,10 @@ export function readConfig(env = process.env) {
   };
   if (new URL(googleSignIn.redirectUri).origin !== origin.origin) throw new Error('Google sign-in callback must use APP_ORIGIN.');
   return {
+    databaseEnabled: env.FIRESTORE_ENABLED === 'true',
+    model: {enabled: env.GEMINI_ENABLED === 'true', project: env.GOOGLE_CLOUD_PROJECT || firebase.projectId, location: env.GOOGLE_CLOUD_LOCATION || 'global', name: env.GEMINI_MODEL || 'gemini-3.8-flash'},
+    analysisDailyLimit: Math.min(20, Math.max(1, Number(env.ANALYSIS_DAILY_LIMIT) || 20)),
+    ga4: {measurementId: /^G-[A-Z0-9]+$/.test(env.GA4_MEASUREMENT_ID || '') ? env.GA4_MEASUREMENT_ID : '', apiSecret: env.GA4_API_SECRET || ''},
     port: Number(env.PORT || 8080), origin: origin.origin, secureCookies: origin.protocol === 'https:', firebase, photos, googleSignIn,
     signInConfigured: Boolean(googleSignIn.clientId && googleSignIn.clientSecret),
     authConfigured: Object.values(firebase).every(Boolean), photosConfigured: Boolean(photos.clientId && photos.clientSecret),

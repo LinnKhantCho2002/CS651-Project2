@@ -79,3 +79,13 @@ The smoke flow covers WebM/Opus and MP4 recording/playback, simulated permission
 - [Picker media retrieval and authorization](https://developers.google.com/photos/picker/guides/media-items)
 
 Dependency note: the local npm 11 `npm ls` command flags Firebase Firestore's original `~1.9.0` gRPC range despite the intentional root override to `1.14.6`. The clean install, build, backend tests, container build/runtime, and audit pass. Firestore is not used by the current browser code; reassess the override with future SDK upgrades.
+
+## Sprint 2 cloud integration
+
+Use the shared Firebase project; teammates do not need separate Firebase projects. The four Firebase web values remain public configuration. Never share the full server `.env`, service-account keys, OAuth secrets, or a GA4 server secret.
+
+Set `FIRESTORE_ENABLED=true`, `GEMINI_ENABLED=true`, `GOOGLE_CLOUD_PROJECT=roomwise-cs651-lcho`, `GOOGLE_CLOUD_LOCATION=global`, `GEMINI_MODEL=gemini-3.8-flash`, and `GA4_MEASUREMENT_ID=G-12LKJ40XJS` only after confirming your authorized cloud access. Local ADC may need `gcloud auth application-default login` after university reauthentication expires. Production uses the runtime service account with `roles/firebaseauth.viewer`, `roles/datastore.user` and `roles/aiplatform.user`.
+
+Install ffmpeg locally so `ffprobe` is on PATH; the manual Docker image already includes it. `/api/health` reports configuration flags, not live provider success. The private `GA4_API_SECRET` is pending permitted Analytics-console access; client analytics can be configured independently. Do not invent a secret or put it in frontend code.
+
+See [current validation and open gates](sprint-2.md) and [API](api.md). Missing configuration returns explicit errors; no demo result substitutes for a real provider or database operation.

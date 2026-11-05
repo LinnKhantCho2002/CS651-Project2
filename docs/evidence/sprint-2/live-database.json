@@ -1,0 +1,11 @@
+{
+  "time": "2026-11-05T18:32:26.466Z",
+  "projectId": "roomwise-cs651-lcho",
+  "syntheticOwners": true,
+  "database": {
+    "createListOwnerIsolation": true,
+    "immutableOriginalAndCorrections": true,
+    "updateAndRecursiveDelete": true
+  },
+  "model": {}
+}
