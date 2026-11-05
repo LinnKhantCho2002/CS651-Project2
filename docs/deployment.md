@@ -26,10 +26,10 @@ A host credential path does not exist inside the container. For configured local
 
 ## Repeat a manual deployment
 
-Use the education account and always pass `--project=roomwise-cs651-lcho`; do not rely on the CLI's global default. Verify available credits and authorization before increasing spend. The existing approval permits up to $5 of education credits for Sprint 1 deployment/testing. Zero minimum instances and one maximum instance reduce usage; they are not a hard billing cap. Billing can lag, and no exact cost total is claimed here.
+Use the education account and always pass `--project=roomwise-cs651-lcho`; do not rely on the CLI's global default. Verify available credits and authorization before increasing spend. The existing approval permits up to $5 of education credits for this Sprint 2 integration/deployment/testing. Zero minimum instances and one maximum instance reduce usage; they are not a hard billing cap. Billing can lag, and no exact cost total is claimed here.
 
 1. Build/push a uniquely tagged Linux amd64 image to the existing `roomwise` Artifact Registry repository. Local Docker builds avoid Cloud Build usage.
-2. Prepare an **external, ignored** YAML file containing only the public runtime values from `.env.example`: Firebase web config, `APP_ORIGIN`, both client IDs, and both exact redirect URIs. Keep secrets in Secret Manager.
+2. Prepare an **external, ignored** YAML file containing only the public runtime values from `.env.example`: Firebase web config, `APP_ORIGIN`, both client IDs, both exact redirect URIs, Firestore/Gemini enable flags, model/project/location, daily analysis limit and the public GA4 measurement ID. Keep secrets in Secret Manager.
 3. Deploy manually, substituting your new image tag and external environment-file path:
 
 ```sh
@@ -38,12 +38,14 @@ gcloud run deploy roomwise \
   --image=us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:YOUR_TAG \
   --service-account=roomwise-runtime@roomwise-cs651-lcho.iam.gserviceaccount.com \
   --env-vars-file=/absolute/path/outside/git/public-env.yaml \
-  --set-secrets=GOOGLE_PHOTOS_CLIENT_SECRET=roomwise-photos-client-secret:latest,GOOGLE_SIGN_IN_CLIENT_SECRET=roomwise-google-signin-client-secret:latest \
-  --min=0 --max=1 --memory=512Mi --cpu=1 --concurrency=20 --timeout=60 \
-  --allow-unauthenticated
+  --update-secrets=GOOGLE_PHOTOS_CLIENT_SECRET=roomwise-photos-client-secret:latest,GOOGLE_SIGN_IN_CLIENT_SECRET=roomwise-google-signin-client-secret:latest \
+  --min-instances=0 --max-instances=1 --memory=1Gi --cpu=1 --concurrency=8 --timeout=120s \
+  --no-traffic --tag=sprint2-check
 ```
 
-The public frontend is intentional; protected application APIs still verify Firebase identity. The runtime account uses attached ADC, Firebase Authentication Viewer, and secret-level accessor grants for the two secrets. No JSON service-account key is embedded. Application errors omit provider payloads and queries. The Cloud Logging `_Default` sink excludes only this service's auth/Photos callback request URLs so OAuth codes are not retained there; other request/application logs remain available.
+4. Verify the candidate health, public configuration and protected-route rejection, plus runtime service-account access, before updating normal traffic. Remove the temporary check tag after promotion.
+
+The existing public-service IAM is preserved. The public frontend is intentional; protected application APIs still verify Firebase identity. The runtime account uses attached ADC, Firebase Authentication Viewer, Datastore User, Vertex AI User, and secret-level accessor grants for the two secrets. No JSON service-account key is embedded. Application errors omit provider payloads and queries. The Cloud Logging `_Default` sink excludes only this service's auth/Photos callback request URLs so OAuth codes are not retained there; other request/application logs remain available.
 
 ## Callback and post-deploy checklist
 
