@@ -29,3 +29,23 @@ Errors have shape `{ "error": { "code": "SIGN_IN_REQUIRED", "message": "Sign in 
 The browser's authenticated API client retries once with a refreshed Firebase token after a 401. User-specific editor state is keyed by UID. Photos consent, token, and Picker session identity are separate from Firebase sign-in.
 
 Future project/analysis/plan IDs must always be loaded under `users/{verifiedUid}/...`; an authenticated user must never be able to select another UID in an API request or model tool call. Validate request and model-response schemas before implementing these routes.
+
+## Proposed Sprint 2 frontend contract
+
+This is the client draft for [RW-09](https://github.com/LinnKhantCho2002/CS651-Project2/issues/11), not an agreed backend contract. The real analysis and project routes still respond with `501`. Changes to the eventual wire format belong in `frontend/src/workspace-api.js`. No local storage, pretend analysis, or browser auth override is used by the application.
+
+| Method/path | Proposed request and response |
+| --- | --- |
+| `POST /api/analyses` | `multipart/form-data`: `metadata` is JSON `{photoSelection: {sessionId, itemIds}, audio: {durationMs}}`; `audio` is the recording file. Return `{analysis}` with a stable `id` and `status` (`queued`, `processing`, `completed`, `failed`). |
+| `GET /api/analyses/:id` | Return `{analysis}` with the same ID and current state. The client polls about every 2 seconds, with a 2-minute request deadline. Cancel aborts the client request; it does not promise to cancel server work. |
+| `GET /api/projects` | `{projects: [{id, name, updatedAt}]}`. Only the authenticated user's projects. |
+| `GET /api/projects/:id` | `{project: {id, name, room, items, review, updatedAt}}`. |
+| `POST /api/projects` | JSON `{name, room, items, review}` → `{project}` with the created ID and saved data. |
+| `PATCH /api/projects/:id` | Same editable fields → `{project}` with the updated data. |
+| `DELETE /api/projects/:id` | `204` after removing the project and child analyses. |
+
+For completed analyses, `photo.furniture` contains `{id, name, observation, sourcePhotoIds, uncertainty}` entries, where source IDs refer to selected items and `uncertainty` is a string (empty if absent). `photo.uncertainties` is a list of notes. `audio` contains `transcript` and lists `goals`, `retain`, `changes`, `priorities`, and `measurements`. The backend can return `model` and `createdAt` for provenance.
+
+The recorder proposes 1–120 seconds, at most 10 MB, with browser-selected WebM/Opus or MP4 audio. Confirm accepted formats, actual server-side byte/duration limits, and provider compatibility in RW-09. The backend must retrieve the actual bytes through the owned Picker selection and reject expired or foreign references. The browser retains the selection after preview. It attempts cleanup when replacing photos, disconnecting, or unmounting the workspace; abrupt navigation or network failure falls back to expiration. Do not persist audio, preview URLs, tokens or transient Picker links in project records.
+
+`room` is `{width, depth}` in meters. `items` is the manually edited layout array `{id, name, x, y, width, depth, angle, color}` (angle 0/90°, color `#rrggbb`). `review` is `null` or `{analysisId, inventory, audio, geometry}`. `inventory` has the same shape as `photo.furniture`, with user edits; `audio` has the shape above with corrections. `geometry` is `{width, depth, confirmed, door: {x, y, width, depth, confirmed}}`, with door-area coordinates relative to the room's top-left corner. A non-null review must reference an owned analysis. A project save should persist the original analysis provenance and reviewed corrections under the owning project. The review geometry does not automatically generate or replace the existing manual layout.

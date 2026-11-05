@@ -17,6 +17,8 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
     contentSecurityPolicy: {directives: {
       defaultSrc: ["'self'"], scriptSrc: ["'self'", 'https://apis.google.com'],
       styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'blob:', 'data:'],
+      // Recorded voice playback uses a temporary object URL in the signed-in workspace.
+      mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'", 'https://*.googleapis.com', 'https://*.firebaseapp.com'],
       frameSrc: ['https://*.firebaseapp.com', 'https://accounts.google.com'],
       upgradeInsecureRequests: config.secureCookies ? [] : null,

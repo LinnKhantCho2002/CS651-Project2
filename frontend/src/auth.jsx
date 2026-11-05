@@ -35,7 +35,11 @@ export async function apiRequest(path, {binary = false, ...options} = {}) {
   if (!user) throw new Error('Sign in to continue.');
   let response;
   for (let attempt = 0; attempt < 2; attempt++) {
-    response = await fetch(path, {...options, headers: {...options.headers, Authorization: `Bearer ${await user.getIdToken(attempt > 0)}`}});
+    const token = await user.getIdToken(attempt > 0);
+    // Never retry an old workspace request after sign-out or a user switch.
+    if (options.signal?.aborted || auth.currentUser?.uid !== user.uid) throw new DOMException('Request canceled', 'AbortError');
+    response = await fetch(path, {...options, headers: {...options.headers, Authorization: `Bearer ${token}`}});
+    if (auth.currentUser?.uid !== user.uid) throw new DOMException('Request canceled', 'AbortError');
     if (response.status !== 401) break;
   }
   if (!response.ok) {
@@ -50,6 +54,7 @@ const Session = createContext(null);
 export const useSession = () => useContext(Session);
 export function AuthProvider({children}) {
   const [state, setState] = useState({loading: true, user: null, configured: false, photosConfigured: false, error: ''});
+  const [signingOut, setSigningOut] = useState(false);
   useEffect(() => {
     let disposed = false, unsubscribe;
     getClient().then(({auth, config, loginError = ''}) => {
@@ -73,10 +78,14 @@ export function AuthProvider({children}) {
     } catch (error) {throw new Error(authMessage(error));}
   }
   async function logout() {
-    const {auth} = await getClient();
-    try {await apiRequest('/api/photos/connection', {method: 'DELETE'});} finally {if (auth) await signOut(auth);}
+    // Unmount the account workspace immediately, even if provider cleanup is slow.
+    setSigningOut(true);
+    try {
+      const {auth} = await getClient();
+      try {await apiRequest('/api/photos/connection', {method: 'DELETE'});} finally {if (auth) await signOut(auth);}
+    } finally {setSigningOut(false);}
   }
-  return <Session.Provider value={{...state, login, logout}}>{children}</Session.Provider>;
+  return <Session.Provider value={{...state, user: signingOut ? null : state.user, loading: signingOut || state.loading, login, logout}}>{children}</Session.Provider>;
 }
 export function SessionBar() {
   const session = useSession(), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);

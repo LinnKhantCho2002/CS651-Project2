@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {readFile, mkdir, writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
+import {build} from 'esbuild';
+import {createApp} from '../../backend/src/app.js';
+import {readConfig} from '../../backend/src/config.js';
+
+// Only the isolated fixture bundle substitutes authentication. The actual app
+// bundle and backend are tested separately below with their production code.
+const require = createRequire(import.meta.url);
+const {chromium, webkit} = require(process.env.ROOMWISE_PLAYWRIGHT_MODULE || 'playwright');
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const output = join(root, 'output/sprint-2/frontend');
+await mkdir(output, {recursive: true});
+const buildResult = await build({
+  entryPoints: [join(root, 'frontend/src/workspace.jsx')], bundle: true, write: false,
+  plugins: [{name: 'isolated-workspace-auth', setup(builder) {
+    builder.onResolve({filter: /^\.\/auth\.jsx$/}, () => ({path: 'isolated-auth', namespace: 'fixture'}));
+    builder.onLoad({filter: /.*/, namespace: 'fixture'}, () => ({loader: 'jsx', resolveDir: join(root, 'frontend/src'), contents: `
+      import React,{createContext,useContext,useState} from 'react';
+      const Session=createContext(null);
+      export function AuthProvider({children}) {
+        const [uid,setUid]=useState(sessionStorage.getItem('isolated-account')??'alpha');
+        window.switchFixtureAccount=value=>{sessionStorage.setItem('isolated-account',value);setUid(value);};
+        return <Session.Provider value={{user:uid?{uid}:null,loading:false,photosConfigured:true}}>{children}</Session.Provider>;
+      }
+      export const useSession=()=>useContext(Session);
+      export function SessionBar(){const {user}=useSession();return <section className="panel session-bar">Isolated test account: {user?.uid||'signed out'} {user&&<button onClick={()=>window.switchFixtureAccount('')}>Sign out</button>}</section>;}
+      export async function apiRequest(path,{binary=false,...options}={}){
+        const uid=sessionStorage.getItem('isolated-account')??'alpha';
+        if(!uid)throw new Error('Sign in to continue.');
+        const response=await fetch(path,{...options,headers:{...options.headers,'X-Fixture-Owner':uid,'X-Fixture-Analysis-Mode':window.fixtureAnalysisMode||'success'}});
+        if(!response.ok){const data=await response.json();throw Object.assign(new Error(data.error.message),{status:response.status,code:data.error.code});}
+        if(response.status===204)return null;
+        return binary?response.blob():response.json();
+      }
+    `}));
+  }}],
+});
+const selections = new Map(), projects = new Map(), analyses = new Map();
+let serial = 0, lastAudio = null, polls = 0, writes = 0;
+const samplePhoto = await readFile(join(root, 'frontend/public/images/sample-room.png'));
+const responseAnalysis = id => ({id, status: 'completed', photo: {
+  furniture: [{id: 'fixture-desk', name: 'Desk', observation: 'Beside the window', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Check its width'}],
+  uncertainties: ['The doorway is partially hidden.'],
+}, audio: {transcript: 'Keep the desk and make space by the door.', goals: ['Clear the doorway'], retain: ['Desk'], changes: [], priorities: [], measurements: []}});
+const send = (res, status, data) => {res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify(data));};
+const missing = res => send(res, 404, {error: {code: 'NOT_FOUND', message: 'Not found.'}});
+const readBody = async req => {const parts = []; for await (const part of req) parts.push(part); return Buffer.concat(parts);};
+const server = http.createServer(async (req, res) => {
+  try {
+    const path = new URL(req.url, 'http://localhost').pathname;
+    const uid = req.headers['x-fixture-owner'];
+    if (path === '/app.html' || path === '/') {
+      res.writeHead(200, {'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'"});
+      return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roomwise frontend fixture</title><link rel="stylesheet" href="/assets/bootstrap.min.css"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script defer src="/bundle.js"></script></body></html>');
+    }
+    if (path === '/bundle.js') {res.writeHead(200, {'Content-Type': 'text/javascript'}); return res.end(buildResult.outputFiles[0].contents);}
+    if (path === '/styles.css' || path === '/assets/bootstrap.min.css') {res.writeHead(200, {'Content-Type': 'text/css'}); return res.end(await readFile(join(root, 'frontend/dist', path)));}
+    if (path === '/images/sample-room.png') {res.writeHead(200, {'Content-Type': 'image/png'}); return res.end(samplePhoto);}
+    if (path === '/api/health') return send(res, 200, {status: 'ok'});
+    if (!uid) return missing(res);
+    if (path === '/api/photos/connection') return send(res, 200, {connected: true});
+    if (path === '/api/photos/sessions' && req.method === 'POST') {
+      const id = `selection-${++serial}`; selections.set(id, uid);
+      return send(res, 201, {id, pickerUri: 'https://example.invalid/picker', pollIntervalMs: 40, expiresAt: Date.now() + 60_000});
+    }
+    const photoPath = path.match(/^\/api\/photos\/sessions\/([^/]+)(.*)$/);
+    if (photoPath) {
+      const [, id, suffix] = photoPath;
+      if (selections.get(id) !== uid) return missing(res);
+      if (req.method === 'DELETE') {selections.delete(id); res.writeHead(204); return res.end();}
+      if (suffix === '/items') return send(res, 200, {items: [{id: 'fixture-photo', filename: 'test-room.png', mimeType: 'image/png'}]});
+      if (suffix === '/items/fixture-photo/content') {res.writeHead(200, {'Content-Type': 'image/png'}); return res.end(samplePhoto);}
+      return send(res, 200, {mediaItemsSet: true, pollIntervalMs: 40, expiresAt: Date.now() + 60_000});
+    }
+    if (path === '/api/analyses' && req.method === 'POST') {
+      const form = await new Request('http://localhost/api/analyses', {method: 'POST', headers: req.headers, body: await readBody(req)}).formData();
+      const metadata = JSON.parse(form.get('metadata')), audio = form.get('audio');
+      assert.equal(selections.get(metadata.photoSelection.sessionId), uid, 'analysis must use a still-owned, live selection');
+      assert.deepEqual(metadata.photoSelection.itemIds, ['fixture-photo']);
+      assert.ok(audio.size > 0 && /^audio\/(webm|mp4)/.test(audio.type));
+      assert.ok(metadata.audio.durationMs >= 1000);
+      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs};
+      const mode = req.headers['x-fixture-analysis-mode'];
+      if (mode === 'unavailable') return send(res, 501, {error: {code: 'NOT_IMPLEMENTED', message: 'Later feature'}});
+      const id = `analysis-${++serial}`; analyses.set(id, uid);
+      if (mode === 'malformed') return send(res, 200, {analysis: {id, status: 'completed'}});
+      return send(res, 202, {analysis: {id, status: 'processing'}});
+    }
+    if (path.startsWith('/api/analyses/')) {
+      const id = path.split('/').at(-1); if (analyses.get(id) !== uid) return missing(res);
+      polls++; return send(res, 200, {analysis: responseAnalysis(id)});
+    }
+    if (path === '/api/projects') {
+      if (req.method === 'GET') return send(res, 200, {projects: [...projects.values()].filter(value => value.uid === uid).map(({project: {id, name, updatedAt}}) => ({id, name, updatedAt}))});
+      const project = {...JSON.parse(await readBody(req)), id: `project-${++serial}`, updatedAt: new Date().toISOString()};
+      assert.ok(!project.review || analyses.get(project.review.analysisId) === uid);
+      writes++; projects.set(project.id, {uid, project}); return send(res, 201, {project});
+    }
+    if (path.startsWith('/api/projects/')) {
+      const id = path.split('/').at(-1), entry = projects.get(id);
+      if (entry?.uid !== uid) return missing(res);
+      if (req.method === 'GET') return send(res, 200, {project: entry.project});
+      if (req.method === 'DELETE') {writes++; projects.delete(id); res.writeHead(204); return res.end();}
+      const project = {...JSON.parse(await readBody(req)), id, updatedAt: new Date().toISOString()};
+      writes++; projects.set(id, {uid, project}); return send(res, 200, {project});
+    }
+    return missing(res);
+  } catch (error) {
+    console.error('Isolated fixture assertion:', error.message);
+    send(res, 500, {error: {message: 'Fixture request failed.'}});
+  }
+});
+const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)));
+const url = await listen(server);
+const production = createApp({config: readConfig({})});
+const productionServer = http.createServer(production.app), productionUrl = await listen(productionServer);
+
+async function run(engine, browserType, options) {
+  selections.clear(); projects.clear(); analyses.clear(); lastAudio = null; polls = 0; writes = 0;
+  const browser = await browserType.launch(options);
+  try {
+    const page = await browser.newPage({viewport: {width: 1280, height: 900}});
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await page.addInitScript(mp4Only => {
+      // Use native MediaRecorder with a generated audio track; no OS mic or prerecorded file.
+      window.fixtureMicDenied = true; window.fixtureTracks = [];
+      if (mp4Only && globalThis.MediaRecorder) {
+        // Exercise the MP4 fallback with WebKit's native encoder.
+        const supports = MediaRecorder.isTypeSupported.bind(MediaRecorder);
+        MediaRecorder.isTypeSupported = type => type.startsWith('audio/mp4') && supports(type);
+      }
+      if (navigator.mediaDevices) Object.defineProperty(Object.getPrototypeOf(navigator.mediaDevices), 'getUserMedia', {configurable: true, value: async () => {
+        if (window.fixtureMicDenied) throw new DOMException('Fixture denial', 'NotAllowedError');
+        const context = new AudioContext(), destination = context.createMediaStreamDestination(), oscillator = context.createOscillator();
+        const gain = context.createGain(); gain.gain.value = .08;
+        oscillator.connect(gain).connect(destination); oscillator.start(); await context.resume();
+        for (const track of destination.stream.getAudioTracks()) {
+          const stop = track.stop.bind(track);
+          track.stop = () => {stop(); context.close().catch(() => {});};
+          window.fixtureTracks.push(track);
+        }
+        return destination.stream;
+      }});
+    }, engine === 'webkit');
+    const button = name => page.getByRole('button', {name, exact: true});
+    const shown = text => page.getByText(text, {exact: false}).first().waitFor();
+    const missingText = async text => assert.equal(await page.getByText(text, {exact: false}).count(), 0, text);
+    await page.goto(`${url}/app.html`);
+    await shown('You haven’t saved any projects yet.');
+    await button('Choose room photos').click(); await shown('1 room photo imported');
+    assert.equal(selections.size, 1);
+    assert.ok(await button('Analyze room').isDisabled());
+    await button('Record voice brief').click(); await shown('Microphone access was denied');
+    await page.evaluate(() => {window.fixtureMicDenied = false;});
+    await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000}).catch(async error => {console.error(engine, await page.locator('.voice-brief').innerText()); throw error;});
+    await page.getByLabel('Recording duration 0:01', {exact: true}).waitFor();
+    await button('Stop recording').click(); await shown('Your voice brief is ready');
+    const audio = page.locator('audio');
+    await audio.evaluate(async element => {element.muted = true; await element.play(); element.pause();});
+    assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
+    const firstClip = await audio.getAttribute('src');
+    assert.ok(await page.evaluate(async url => (await (await fetch(url)).blob()).size > 0, firstClip));
+    await button('Remove recording').click(); assert.ok(await button('Analyze room').isDisabled());
+    assert.equal(await audio.count(), 0);
+    assert.ok(await page.evaluate(async url => {try {await fetch(url); return false;} catch {return true;}}, firstClip));
+    await button('Record voice brief').click(); await page.getByLabel('Recording duration 0:01', {exact: true}).waitFor();
+    await button('Stop recording').click(); await shown('Your voice brief is ready');
+    await page.evaluate(() => {window.fixtureAnalysisMode = 'unavailable';});
+    await button('Analyze room').click(); await shown('Photo and voice analysis is not available yet');
+    assert.ok(await audio.isVisible()); assert.equal(selections.size, 1);
+    await page.evaluate(() => {window.fixtureAnalysisMode = 'malformed';});
+    await button('Analyze room').click(); await shown('The server returned incomplete room information');
+    await page.evaluate(() => {window.fixtureAnalysisMode = 'success';});
+    await button('Analyze room').click(); await shown('Analyzing your photos and voice brief');
+    await button('Cancel analysis').click(); assert.equal(polls, 0);
+    await button('Analyze room').click(); await shown('Check what Roomwise picked up.');
+    assert.equal(polls, 1);
+    await shown('The doorway is partially hidden.');
+    await page.getByLabel('Furniture 1', {exact: true}).fill('Standing desk');
+    await page.getByLabel('Room goals', {exact: false}).fill('Keep a clear path to the door');
+    await page.getByLabel('Project name').fill('Fixture living room');
+    await button('Save project').click(); await shown('Confirm the room dimensions and doorway area');
+    assert.equal(writes, 0);
+    await page.getByLabel('I checked the room dimensions.').check();
+    await page.getByLabel('I checked the doorway clearance.').check();
+    await button('Save project').click(); await shown('Saved Fixture living room.');
+    assert.equal(projects.size, 1);
+    const first = [...projects.values()][0].project;
+    assert.equal(first.review.inventory[0].name, 'Standing desk');
+    assert.deepEqual(first.review.audio.goals, ['Keep a clear path to the door']);
+    const [previousSelection] = selections.keys();
+    await button('Choose room photos').click(); await shown('1 room photo imported');
+    assert.equal(selections.size, 1); assert.ok(!selections.has(previousSelection));
+    await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
+    await page.setViewportSize({width: 390, height: 844});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
+    await page.reload(); await button('Open Fixture living room').click(); await shown('Opened Fixture living room.');
+    assert.equal(await page.getByLabel('Furniture 1', {exact: true}).inputValue(), 'Standing desk');
+    await page.getByLabel('Project name').fill('Renamed room');
+    await button('Move right').click(); await button('Update project').click(); await shown('Saved Renamed room.');
+    assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
+    assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'side').x, first.items.find(i => i.id === 'side').x);
+    await page.evaluate(() => {window.fixtureMicDenied = false;});
+    await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000}).catch(async error => {console.error(engine, await page.locator('.voice-brief').innerText()); throw error;});
+    await button('Sign out').click(); await shown('signed out');
+    assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
+    await missingText('Check what Roomwise picked up.'); assert.equal(await audio.count(), 0);
+    await page.evaluate(() => window.switchFixtureAccount('beta')); await shown('You haven’t saved any projects yet.');
+    assert.equal(await button('Open Renamed room').count(), 0);
+    await page.evaluate(() => window.switchFixtureAccount('alpha')); await button('Delete Renamed room').click();
+    await button('Cancel').click(); assert.equal(projects.size, 1);
+    await button('Delete Renamed room').click(); await button('Delete project permanently').click();
+    await shown('Deleted Renamed room.'); assert.equal(projects.size, 0);
+    const response = await page.goto(`${productionUrl}/app.html`); await shown('The everyday living room.');
+    assert.match(response.headers()['content-security-policy'], /media-src 'self' blob:/);
+    await button('Try a clearer doorway').click(); await button('Save layout').click();
+    await page.getByRole('link', {name: 'My saved layout (1)', exact: true}).click(); await shown('Your room, arranged your way.');
+    assert.equal(await button('Record voice brief').count(), 0);
+    assert.equal(await page.locator('.project-history').count(), 0);
+    assert.deepEqual(pageErrors, []);
+    return {engine, version: browser.version(), syntheticAudio: lastAudio, checks: ['permission denial/retry', 'native recording, playback and removal', '501 and malformed responses', 'cancel and poll', 'edited review and confirmed measurements', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+  } finally {await browser.close();}
+}
+try {
+  const results = [];
+  for (const [engine, type, options] of [['chrome', chromium, {channel: 'chrome'}], ['webkit', webkit, {}]]) {
+    if (process.env.ROOMWISE_TEST_ENGINE && process.env.ROOMWISE_TEST_ENGINE !== engine) continue;
+    const result = await run(engine, type, options); results.push(result); console.log(JSON.stringify(result));
+  }
+  await writeFile(join(output, 'browser-fixtures.json'), JSON.stringify({scope: 'Isolated frontend fixture API; native browser encoders receive synthetic audio. Signed-out editor checked against real Express. No live Gemini, Firestore, or physical microphone.', results}, null, 2));
+} finally {
+  production.close(); productionServer.close(); server.close();
+}
