@@ -27,8 +27,13 @@ if (credentialMode === 'gcloud') {
   authClient = new OAuth2Client();
   authClient.setCredentials({access_token: execFileSync('gcloud', ['auth', 'print-access-token', ...(process.env.ROOMWISE_TEST_ACCOUNT ? ['--account=' + process.env.ROOMWISE_TEST_ACCOUNT] : [])], {encoding: 'utf8'}).trim(), expiry_date: Date.now() + 3000000});
 } else {
-  authClient = await new GoogleAuth({scopes: ['https://www.googleapis.com/auth/cloud-platform']}).getClient();
-  await authClient.getAccessToken(); // Fail before any paid inference if local ADC is expired.
+  try {
+    authClient = await new GoogleAuth({scopes: ['https://www.googleapis.com/auth/cloud-platform']}).getClient();
+    await authClient.getAccessToken(); // Fail before any paid inference if local ADC is expired.
+  } catch {
+    // OAuth errors may contain request details. Report a fixed diagnostic instead.
+    throw new Error('LOCAL_ADC_UNAVAILABLE: Refresh Application Default Credentials with your permitted student account before running this test.');
+  }
 }
 const db = new Firestore({projectId: config.firebase.projectId, authClient});
 const store = credentialMode === 'adc' ? new ProjectStore(config) : new ProjectStore(config, {db});
