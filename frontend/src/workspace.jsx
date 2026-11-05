@@ -1,3 +1,4 @@
+import {reportFailure} from './telemetry.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
@@ -99,7 +100,7 @@ function Workspace(){
    try {
      const result=await workspaceApi.analyze({photos,recording,signal:request.signal,onStatus:message=>{if(!request.signal.aborted)setProgress(message)}});
      if (!request.signal.aborted) {setAnalysis(result);setReview(startReview(result,room));markDirty();}
-   } catch(error) {if(!request.signal.aborted)setAnalysisError(error.message);}
+   } catch(error) {if(!request.signal.aborted){reportFailure('analysis',error);setAnalysisError(error.message);}}
    finally {if(analysisRequest.current===request){analysisRequest.current=null;setProgress('');}}
  }
  function loadProject(project) {

@@ -93,3 +93,17 @@ test('GA4 server delivery requires browser identity and sends only outcome param
   assert.deepEqual(sent.body, {client_id: '123.456', events: [{name: 'project_saved', params: {has_analysis: true, operation: 'create', session_id: 789, engagement_time_msec: 1}}]});
   assert.equal(JSON.stringify(sent.body).includes('test-private-secret'), false);
 });
+test('frontend caught failures are deduplicated, categorized, bounded and detached on sign-out', async () => {
+  const {installErrorReporting, reportFailure} = await import('../../frontend/src/telemetry.js');
+  const previous = globalThis.window, reports = [];
+  globalThis.window = {addEventListener() {}, removeEventListener() {}};
+  try {
+    const dispose = installErrorReporting((...args) => reports.push(args));
+    const privateError = new Error('A private transcript must never be reported');
+    reportFailure('recorder', privateError); reportFailure('analysis', privateError);
+    for (let i = 0; i < 8; i++) reportFailure('projects', new Error('private'));
+    assert.equal(reports.length, 5); assert.deepEqual(reports[0], ['operation', 'recorder']);
+    assert.equal(JSON.stringify(reports).includes('private'), false);
+    dispose(); reportFailure('photos', new Error('later')); assert.equal(reports.length, 5);
+  } finally {globalThis.window = previous;}
+});

@@ -1,5 +1,5 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
-import {initializeAnalytics, analyticsHeaders, installErrorReporting, track} from './telemetry.js';
+import {initializeAnalytics, analyticsHeaders, installErrorReporting, reportFailure, track} from './telemetry.js';
 import {getApps, initializeApp} from 'firebase/app';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut} from 'firebase/auth';
 let initialization;
@@ -47,7 +47,9 @@ export async function apiRequest(path, {binary = false, ...options} = {}) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const error = new Error(body.error?.message || 'The request failed. Please try again.');
-    error.code = body.error?.code; error.status = response.status; throw error;
+    error.code = body.error?.code; error.status = response.status;
+    if (path !== '/api/client-errors') reportFailure(path.startsWith('/api/photos') ? 'photos' : path.startsWith('/api/analyses') ? 'analysis' : path.startsWith('/api/projects') ? 'projects' : 'workspace', error);
+    throw error;
   }
   if (response.status === 204) return null;
   return binary ? response.blob() : response.json();
@@ -69,7 +71,7 @@ export function AuthProvider({children}) {
   useEffect(() => {
     if (!state.user) return;
     track('workspace_signed_in');
-    return installErrorReporting(kind => apiRequest('/api/client-errors', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind, stage: 'workspace'})}));
+    return installErrorReporting((kind, stage) => apiRequest('/api/client-errors', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind, stage})}));
   }, [state.user?.uid]);
   async function login() {
     const {auth, config} = await getClient();

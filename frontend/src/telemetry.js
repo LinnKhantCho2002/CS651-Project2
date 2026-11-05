@@ -1,5 +1,6 @@
 // Keep identity/media out of analytics and respect browser privacy signals.
-let measurementId = '', context, ready;
+let measurementId = '', context, ready, reporter;
+const reportedErrors = new WeakSet();
 const allowed = new Set(['workspace_signed_in', 'voice_recorded', 'photos_selected', 'analysis_started', 'analysis_failed', 'project_save_started']);
 export function initializeAnalytics(config) {
   if (ready || !/^G-[A-Z0-9]+$/.test(config?.analyticsMeasurementId || '') || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
@@ -30,12 +31,18 @@ export async function analyticsHeaders() {
   return context ? {'X-Analytics-Client-Id': context.clientId, 'X-Analytics-Session-Id': context.sessionId} : {};
 }
 // Report categories only: error messages/stacks can contain private room data.
+export function reportFailure(stage, error) {
+  if (error?.name === 'AbortError') return;
+  if (error && typeof error === 'object') {if (reportedErrors.has(error)) return; reportedErrors.add(error);}
+  reporter?.('operation', stage);
+}
 export function installErrorReporting(report) {
   let count = 0;
-  const send = kind => {if (++count <= 5) Promise.resolve(report(kind)).catch(() => {});};
+  const send = (kind, stage = 'workspace') => {if (++count <= 5) Promise.resolve(report(kind, stage)).catch(() => {});};
+  reporter = send;
   const runtime = () => send('runtime'), rejection = () => send('unhandled_rejection');
   window.addEventListener('error', runtime); window.addEventListener('unhandledrejection', rejection);
-  return () => {window.removeEventListener('error', runtime); window.removeEventListener('unhandledrejection', rejection);};
+  return () => {if (reporter === send) reporter = null; window.removeEventListener('error', runtime); window.removeEventListener('unhandledrejection', rejection);};
 }
 export async function initializePublicAnalytics() {
   try {const response = await fetch('/api/config'); if (response.ok) initializeAnalytics(await response.json());} catch { /* Analytics never prevents using the app. */ }
