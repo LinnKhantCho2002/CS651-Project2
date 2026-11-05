@@ -1,0 +1,31 @@
+{
+  "time": "2026-11-05T21:27:38.059Z",
+  "credentialMode": "adc",
+  "productionAdcClients": true,
+  "model": "gemini-3.8-flash",
+  "scope": "Loopback Express integration; synthetic verified identities and selected-photo fixture; real encoded audio, Gemini and Firestore. Not live Google OAuth or physical microphone evidence.",
+  "results": [
+    {
+      "format": "webm",
+      "analysisCompleted": true,
+      "furnitureCount": 8,
+      "goalCount": 1,
+      "analysisAndReviewedProjectPersisted": true,
+      "originalPreserved": true,
+      "foreignAccountRejected": true,
+      "projectDeletedWithChildren": true,
+      "durationMs": 12162
+    },
+    {
+      "format": "mp4",
+      "analysisCompleted": true,
+      "furnitureCount": 8,
+      "goalCount": 1,
+      "analysisAndReviewedProjectPersisted": true,
+      "originalPreserved": true,
+      "foreignAccountRejected": true,
+      "projectDeletedWithChildren": true,
+      "durationMs": 11747
+    }
+  ]
+}
