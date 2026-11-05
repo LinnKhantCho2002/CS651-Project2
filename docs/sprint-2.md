@@ -16,6 +16,14 @@ Sprint scope is November 3–8, due Sunday November 8 at 11 p.m. PST. Linn is pe
 
 A temporary Cloud Run job also verified Firestore create/read/delete, native ffprobe decoding and an actual Gemini photo call under the production runtime service account. [Runtime evidence](evidence/sprint-2/runtime-service-account.json). The job and its disposable data were removed after success. A local Docker run stalled before container creation; this managed-runtime check is the actual image/runtime proof.
 
+## Deployed application check
+
+Revision `roomwise-00006-pas` now serves 100% of normal traffic. The actual signed-in browser saved a project, reloaded/reopened it, updated its name and showed the changed fields in the Firebase console. After cleanup of only this verification record, opening its stale list entry produced a recoverable 404 and a safe `frontend_error` in Cloud Logging; Refresh projects recovered with 200. [Browser evidence](evidence/sprint-2/deployed-browser.json), [logs](evidence/sprint-2/client-error-logging.json), [revision](evidence/sprint-2/cloud-run-status.json). This proves layout CRUD; it does not claim full fresh-media analysis or a second real account.
+
+![Live project save](evidence/sprint-2/live-project-saved.png)
+
+![Actual Firestore fields](evidence/sprint-2/firestore-live-project.png)
+
 ## Remaining acceptance gates
 
 1. University Workspace blocks the Google Analytics console. Obtain permitted console access to create the server Measurement Protocol secret, inspect reports, and verify received client/server events. Instrumentation and HTTP delivery alone are not proof of reporting.
@@ -33,3 +41,5 @@ A temporary Cloud Run job also verified Firestore create/read/delete, native ffp
 The authorized new integration spending ceiling is $5 education credits. The billing screen initially showed $49.97 remaining of $50, expiring August 18, 2027; that is an account-wide delayed balance, not a per-test live cost receipt.
 
 `npm audit` reports six moderate transitive advisories in existing glob/minimatch/rimraf/Google dependency chains. The affected glob, minimatch and rimraf versions predate this change. A forced major override was not applied without compatibility evidence. No high/critical advisories were reported.
+
+Internet Explorer is not available on this macOS test machine. Chrome and Safari/WebKit results above are actual checks; no IE result is claimed.

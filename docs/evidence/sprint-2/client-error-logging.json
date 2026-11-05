@@ -1,0 +1,99 @@
+[
+  {
+    "jsonPayload": {
+      "durationMs": 131,
+      "event": "api_request",
+      "method": "GET",
+      "requestId": "a6b5a0c2-cd66-4a5d-b778-7227cbcffcb6",
+      "route": "/projects",
+      "status": 200
+    },
+    "timestamp": "2026-11-05T18:52:54.913407Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 117,
+      "event": "api_request",
+      "method": "POST",
+      "requestId": "f6bcf111-08f6-4270-a756-259db48cc515",
+      "route": "/api/client-errors",
+      "status": 204
+    },
+    "timestamp": "2026-11-05T18:52:42.100350Z"
+  },
+  {
+    "jsonPayload": {
+      "event": "frontend_error",
+      "kind": "operation",
+      "requestId": "f6bcf111-08f6-4270-a756-259db48cc515",
+      "stage": "projects"
+    },
+    "timestamp": "2026-11-05T18:52:42.099724Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 179,
+      "event": "api_request",
+      "method": "GET",
+      "requestId": "4564b45d-2b03-4e1b-a129-16c918c97552",
+      "route": "/projects/:id",
+      "status": 404
+    },
+    "timestamp": "2026-11-05T18:52:41.875331Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 249,
+      "event": "api_request",
+      "method": "PATCH",
+      "requestId": "20e78c7b-6aee-4616-8660-5026a1ff6890",
+      "route": "/projects/:id",
+      "status": 200
+    },
+    "timestamp": "2026-11-05T18:50:54.210752Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 148,
+      "event": "api_request",
+      "method": "GET",
+      "requestId": "15bd8add-8eda-48df-899f-6ac9211c0c38",
+      "route": "/projects/:id",
+      "status": 200
+    },
+    "timestamp": "2026-11-05T18:50:34.468365Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 157,
+      "event": "api_request",
+      "method": "GET",
+      "requestId": "c2af6182-7e84-40a4-a801-3ab2f3ea8d4d",
+      "route": "/projects",
+      "status": 200
+    },
+    "timestamp": "2026-11-05T18:49:46.405833Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 277,
+      "event": "api_request",
+      "method": "POST",
+      "requestId": "3d110d6a-258a-4772-b02d-fb497582166e",
+      "route": "/projects",
+      "status": 201
+    },
+    "timestamp": "2026-11-05T18:49:02.819776Z"
+  },
+  {
+    "jsonPayload": {
+      "durationMs": 725,
+      "event": "api_request",
+      "method": "GET",
+      "requestId": "642721a1-ffe6-4a47-a849-352af469d3fa",
+      "route": "/projects",
+      "status": 200
+    },
+    "timestamp": "2026-11-05T18:48:49.496496Z"
+  }
+]

@@ -1,14 +1,14 @@
 # Manual deployment and current service
 
-The frontend and Express API are deployed together at **https://roomwise-348532082235.us-west1.run.app**. Deployment was performed manually on October 27, 2026; no CI/CD or automatic deployment pipeline was added.
+The frontend and Express API are deployed together at **https://roomwise-348532082235.us-west1.run.app**. The current Sprint 2 deployment was performed manually on November 5, 2026; no CI/CD or automatic deployment pipeline was added.
 
 | Setting | Current value |
 | --- | --- |
 | Project / region | `roomwise-cs651-lcho` / `us-west1` |
-| Service / ready revision | `roomwise` / `roomwise-00004-xww` |
-| Image | `us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:sprint1-20261027-v3` |
+| Service / ready revision | `roomwise` / `roomwise-00006-pas` |
+| Image | `us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:sprint2-20261105-v3` |
 | Runtime | Linux amd64, Node 24, nonroot container |
-| Capacity | 512 MiB, 1 CPU, concurrency 20, request timeout 60 seconds |
+| Capacity | 1 GiB, 1 CPU, concurrency 8, request timeout 120 seconds |
 | Scaling | Minimum 0, maximum 1, request-based CPU |
 | Service account | `roomwise-runtime@roomwise-cs651-lcho.iam.gserviceaccount.com` |
 | Secrets | `roomwise-photos-client-secret`, `roomwise-google-signin-client-secret` |
@@ -53,3 +53,11 @@ Firebase authorized domains include `localhost`, `127.0.0.1`, the Firebase domai
 - Photos: `http://localhost:8080/api/photos/oauth/callback` and `https://roomwise-348532082235.us-west1.run.app/api/photos/oauth/callback`.
 
 Keep `APP_ORIGIN` aligned and use Secure cookies on HTTPS. After deployment, verify readiness/traffic, health/static/privacy, invalid-token rejection, Google sign-in, explicit Photos consent, real selected-image bytes and cleanup. Reconnect Photos because deployments lose process-local state. The store is unsuitable for multiple instances or durable connections; implement a shared encrypted store before scaling. Existing lab projects and the Project 1 AWS site were not migrated.
+
+## November 5 verification
+
+[Current revision/traffic](evidence/sprint-2/cloud-run-status.json) records 100% on `roomwise-00006-pas`. The candidate was first deployed with zero normal traffic; health and protected-route rejection were checked before promotion. Existing OAuth secrets, public-service IAM and callbacks were preserved. Temporary check tags/job were removed. No Cloud Build API, Actions workflow or webhook automates deployment.
+
+[Runtime service-account check](evidence/sprint-2/runtime-service-account.json) proved native ffprobe decoding, Firestore access/cleanup and actual Gemini photo inference using production ADC. [Signed-in browser checks](evidence/sprint-2/deployed-browser.json) proved actual account-owned project create, reload/reopen, update, database-console fields and cleanup. A controlled stale-project 404 produced a safe frontend error in [Cloud Logging](evidence/sprint-2/client-error-logging.json), followed by a successful project-list refresh. Only the newly created verification record was removed.
+
+GA4 client configuration is enabled; the server secret/report receipts are still blocked by university Analytics-console access. New-photo/fresh-physical-microphone analysis and two actual teammate workflows are separate pending gates. Photos connections are ephemeral and require reconnecting after deployment. [Complete scope and remaining work](sprint-2.md).
