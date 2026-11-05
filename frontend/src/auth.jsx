@@ -35,12 +35,13 @@ export function authMessage(error) {
 export async function apiRequest(path, {binary = false, ...options} = {}) {
   const {auth} = await getClient(), user = auth?.currentUser;
   if (!user) throw new Error('Sign in to continue.');
+  const analytics = await analyticsHeaders();
   let response;
   for (let attempt = 0; attempt < 2; attempt++) {
     const token = await user.getIdToken(attempt > 0);
     // Never retry an old workspace request after sign-out or a user switch.
     if (options.signal?.aborted || auth.currentUser?.uid !== user.uid) throw new DOMException('Request canceled', 'AbortError');
-    response = await fetch(path, {...options, headers: {...await analyticsHeaders(), ...options.headers, Authorization: `Bearer ${token}`}});
+    response = await fetch(path, {...options, headers: {...analytics, ...options.headers, Authorization: `Bearer ${token}`}});
     if (auth.currentUser?.uid !== user.uid) throw new DOMException('Request canceled', 'AbortError');
     if (response.status !== 401) break;
   }
