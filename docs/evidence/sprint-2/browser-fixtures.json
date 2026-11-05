@@ -1,0 +1,51 @@
+{
+  "scope": "Isolated frontend fixture API; native browser encoders receive synthetic audio. Signed-out editor checked against real Express. No live Gemini, Firestore, or physical microphone.",
+  "results": [
+    {
+      "engine": "chrome",
+      "version": "156.0.8078.80",
+      "syntheticAudio": {
+        "bytes": 10917,
+        "mimeType": "audio/webm;codecs=opus",
+        "durationMs": 1396,
+        "serverDurationMs": 1320
+      },
+      "checks": [
+        "permission denial/retry",
+        "native recording, playback, removal and real server audio validation",
+        "501 and malformed responses",
+        "cancel and poll",
+        "edited review and confirmed measurements",
+        "create/reload/open/update/delete",
+        "Picker session replacement/disconnect",
+        "account switch and microphone cleanup",
+        "mobile width",
+        "production example editor and audio policy"
+      ],
+      "pageErrors": []
+    },
+    {
+      "engine": "webkit",
+      "version": "26.5",
+      "syntheticAudio": {
+        "bytes": 4799,
+        "mimeType": "audio/mp4; codecs=mp4a.40.2",
+        "durationMs": 1511,
+        "serverDurationMs": 1408.0000000000002
+      },
+      "checks": [
+        "permission denial/retry",
+        "native recording, playback, removal and real server audio validation",
+        "501 and malformed responses",
+        "cancel and poll",
+        "edited review and confirmed measurements",
+        "create/reload/open/update/delete",
+        "Picker session replacement/disconnect",
+        "account switch and microphone cleanup",
+        "mobile width",
+        "production example editor and audio policy"
+      ],
+      "pageErrors": []
+    }
+  ]
+}

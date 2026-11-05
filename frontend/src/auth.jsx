@@ -1,4 +1,5 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
+import {initializeAnalytics, analyticsHeaders, installErrorReporting, track} from './telemetry.js';
 import {getApps, initializeApp} from 'firebase/app';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut} from 'firebase/auth';
 let initialization;
@@ -7,6 +8,7 @@ async function getClient() {
     const response = await fetch('/api/config');
     if (!response.ok) throw new Error('Roomwise could not load sign-in settings. Refresh to try again.');
     const config = await response.json();
+    initializeAnalytics(config);
     if (!config.firebase) return {auth: null, config};
     const app = getApps()[0] || initializeApp(config.firebase), auth = getAuth(app);
     await auth.authStateReady();
@@ -38,7 +40,7 @@ export async function apiRequest(path, {binary = false, ...options} = {}) {
     const token = await user.getIdToken(attempt > 0);
     // Never retry an old workspace request after sign-out or a user switch.
     if (options.signal?.aborted || auth.currentUser?.uid !== user.uid) throw new DOMException('Request canceled', 'AbortError');
-    response = await fetch(path, {...options, headers: {...options.headers, Authorization: `Bearer ${token}`}});
+    response = await fetch(path, {...options, headers: {...await analyticsHeaders(), ...options.headers, Authorization: `Bearer ${token}`}});
     if (auth.currentUser?.uid !== user.uid) throw new DOMException('Request canceled', 'AbortError');
     if (response.status !== 401) break;
   }
@@ -64,6 +66,11 @@ export function AuthProvider({children}) {
     }).catch(error => {if (!disposed) setState(previous => ({...previous, loading: false, error: error.message}));});
     return () => {disposed = true; unsubscribe?.();};
   }, []);
+  useEffect(() => {
+    if (!state.user) return;
+    track('workspace_signed_in');
+    return installErrorReporting(kind => apiRequest('/api/client-errors', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind, stage: 'workspace'})}));
+  }, [state.user?.uid]);
   async function login() {
     const {auth, config} = await getClient();
     if (!auth) throw new Error('Google sign-in needs Firebase configuration. See the local setup guide.');

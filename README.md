@@ -37,11 +37,15 @@ npm start      # Serve the built application without file watchers
 | `frontend/src/PhotoImportPanel.jsx` | Separate Photos connection, selection, polling, image previews, and recovery |
 | `frontend/src/VoiceBriefRecorder.jsx` | Fresh microphone capture, local playback, and recording cleanup |
 | `frontend/src/AnalysisReviewPanel.jsx` | Review and correct returned furniture, voice brief, and room measurements |
-| `frontend/src/ProjectHistory.jsx`, `workspace-api.js` | Authenticated project controls and the proposed Sprint 2 API adapter |
+| `frontend/src/ProjectHistory.jsx`, `workspace-api.js` | Authenticated project controls and the implemented Sprint 2 API adapter |
 | `backend/src/app.js`, `server.js` | Express routes, static hosting, security headers, and process lifecycle |
 | `backend/src/middleware/auth.js` | Firebase ID-token verification and server-side admin claim check |
 | `backend/src/services/google-signin.js` | Identity OAuth, PKCE/nonces, short-lived one-use Firebase credential handoff |
 | `backend/src/services/photos.js` | OAuth state/PKCE, per-user Picker sessions, image-byte retrieval, cleanup |
+| `backend/src/services/projects.js`, `schemas.js` | Owned Firestore transactions, original/corrected results and strict DTOs |
+| `backend/src/services/gemini.js`, `media.js` | Actual photo/audio inference and encoded recording validation |
+| `backend/src/routes/workspace.js` | Authenticated media and project HTTP routes |
+| `backend/src/services/telemetry.js`, `frontend/src/telemetry.js` | GA4 instrumentation and privacy-safe logging |
 | `backend/test/` | Authentication, ownership, OAuth state, polling, image limits, and error checks |
 | `scripts/doctor.mjs` | Configuration readiness check |
 | `Dockerfile` | Manual build/deployment foundation; no automatic pipeline |
@@ -58,6 +62,6 @@ OAuth remains in **Testing**. The education and personal test accounts are enrol
 
 The frontend was copied from [CS651-Project1-Part3](https://github.com/LinnKhantCho2002/CS651-Project1-Part3), commit `62cbaa9219ada695c1e22488b97cb237e9cc9e82`. The original room canvas, furniture controls, measurement panel, shared components, static content, and assets are retained. The guest credential form is replaced with Firebase sign-in. The original source README and asset attribution are retained in [project1-source.md](docs/project1-source.md). Project 1 descends from Sean Farmer's Launchpad starter.
 
-The Sprint 2 frontend adds a fresh voice recorder and screens for reviewing analysis and managing projects. The client [proposes the analysis/project contract](docs/api.md#proposed-sprint-2-frontend-contract); the real Gemini and Firestore endpoints still return authenticated `501 NOT_IMPLEMENTED` responses. The manually edited room layout does not use generated recommendations. ADK and analytics are separate work. See [frontend verification](docs/setup.md#sprint-2-frontend-verification) for what was exercised in isolated browsers.
+The Sprint 2 integration adds fresh voice capture, actual Gemini photo/audio analysis, reviewed corrections and account-owned Firestore CRUD alongside the original editor. [Current API](docs/api.md#sprint-2-implemented-contract), [Sprint 2 verification](docs/sprint-2.md), and [required wiki source pages](docs/wiki/README.md) distinguish implementation from remaining live-user, Analytics-console and documentation-access gates. ADK planning remains deferred.
 
 Photo tokens and Picker sessions currently live in process memory. They expire on restart and are unsuitable for multiple backend instances. Do not treat this as durable storage or a production deployment. Credentials, OAuth tokens, raw media, and local environment files must stay out of Git and logs.

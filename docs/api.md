@@ -9,7 +9,7 @@ Errors have shape `{ "error": { "code": "SIGN_IN_REQUIRED", "message": "Sign in 
 | Method/path | Authorization | Response |
 | --- | --- | --- |
 | `GET /api/health` | Public | Service status and configuration-presence flags; not a provider readiness check |
-| `GET /api/config` | Public | Public Firebase configuration or `null`; Photos-configured and server-sign-in-configured flags |
+| `GET /api/config` | Public | Public Firebase configuration or `null`; Photos-configured and server-sign-in-configured flags plus public `analyticsMeasurementId` |
 | `POST /api/auth/start` | Public, same-origin browser | Google identity-only authorization URL; HttpOnly nonce cookie |
 | `GET /api/auth/callback` | OAuth state + browser nonce + PKCE + OIDC nonce | One-use 60-second HttpOnly credential ticket; redirect to login page |
 | `POST /api/auth/credential` | Browser's one-use ticket cookie | Google ID token for immediate Firebase SDK exchange; no-store; ticket consumed and cookie cleared |
@@ -23,20 +23,21 @@ Errors have shape `{ "error": { "code": "SIGN_IN_REQUIRED", "message": "Sign in 
 | `GET /api/photos/sessions/:id/items` | Owner | `{items: [{id, filename, mimeType}], maxPhotos}`; paginated provider retrieval; still images only |
 | `GET /api/photos/sessions/:id/items/:itemId/content` | Owner | Bounded image bytes with image Content-Type; no browser-visible provider token/base URL |
 | `DELETE /api/photos/sessions/:id` | Owner | Attempt provider deletion, clear local state; 204 on success |
-| `/api/projects`, `/api/analyses`, `/api/plans` | Firebase | 501 until later sprint implementation |
+| `/api/plans` | Firebase | 501; ADK planning remains deferred |
+| `POST /api/client-errors` | Firebase | Allowlisted `{kind, stage}` categories only, at most 5/minute/account; 204 |
 | `/api/admin/*` | Firebase + verified admin claim | 403 for ordinary users, 501 for admins until implementation |
 
 The browser's authenticated API client retries once with a refreshed Firebase token after a 401. User-specific editor state is keyed by UID. Photos consent, token, and Picker session identity are separate from Firebase sign-in.
 
-Future project/analysis/plan IDs must always be loaded under `users/{verifiedUid}/...`; an authenticated user must never be able to select another UID in an API request or model tool call. Validate request and model-response schemas before implementing these routes.
+Project/analysis/plan IDs must always be loaded under `users/{verifiedUid}/...`; an authenticated user must never be able to select another UID in an API request or model tool call. Request and model-response schemas are validated on the backend.
 
-## Proposed Sprint 2 frontend contract
+## Sprint 2 implemented contract
 
-This is the client draft for [RW-09](https://github.com/LinnKhantCho2002/CS651-Project2/issues/11), not an agreed backend contract. The real analysis and project routes still respond with `501`. Changes to the eventual wire format belong in `frontend/src/workspace-api.js`. No local storage, pretend analysis, or browser auth override is used by the application.
+The backend now implements [RW-09](https://github.com/LinnKhantCho2002/CS651-Project2/issues/11) in the wire format used by `frontend/src/workspace-api.js`. No local storage, pretend analysis, or browser auth override is used by the application.
 
-| Method/path | Proposed request and response |
+| Method/path | Request and response |
 | --- | --- |
-| `POST /api/analyses` | `multipart/form-data`: `metadata` is JSON `{photoSelection: {sessionId, itemIds}, audio: {durationMs}}`; `audio` is the recording file. Return `{analysis}` with a stable `id` and `status` (`queued`, `processing`, `completed`, `failed`). |
+| `POST /api/analyses` | `multipart/form-data`: `metadata` is JSON `{photoSelection: {sessionId, itemIds}, audio: {durationMs}}`; `audio` is the recording file. Return 201 `{analysis}` synchronously after both real model calls and structured-result persistence. Failures use the normal error envelope. The client also supports queued/processing responses for a future worker. |
 | `GET /api/analyses/:id` | Return `{analysis}` with the same ID and current state. The client polls about every 2 seconds, with a 2-minute request deadline. Cancel aborts the client request; it does not promise to cancel server work. |
 | `GET /api/projects` | `{projects: [{id, name, updatedAt}]}`. Only the authenticated user's projects. |
 | `GET /api/projects/:id` | `{project: {id, name, room, items, review, updatedAt}}`. |
@@ -46,6 +47,10 @@ This is the client draft for [RW-09](https://github.com/LinnKhantCho2002/CS651-P
 
 For completed analyses, `photo.furniture` contains `{id, name, observation, sourcePhotoIds, uncertainty}` entries, where source IDs refer to selected items and `uncertainty` is a string (empty if absent). `photo.uncertainties` is a list of notes. `audio` contains `transcript` and lists `goals`, `retain`, `changes`, `priorities`, and `measurements`. The backend can return `model` and `createdAt` for provenance.
 
-The recorder proposes 1–120 seconds, at most 10 MB, with browser-selected WebM/Opus or MP4 audio. Confirm accepted formats, actual server-side byte/duration limits, and provider compatibility in RW-09. The backend must retrieve the actual bytes through the owned Picker selection and reject expired or foreign references. The browser retains the selection after preview. It attempts cleanup when replacing photos, disconnecting, or unmounting the workspace; abrupt navigation or network failure falls back to expiration. Do not persist audio, preview URLs, tokens or transient Picker links in project records.
+The recorder accepts 1–120 seconds, at most 10 MB, with native WebM/Opus or MP4/AAC audio. The server inspects the encoded stream and packet timing with ffprobe, rejects video and other codecs, and permits only 0.1-second lower/1-second upper encoder tolerance. It does not trust the client duration or MIME header. Images must be JPEG/PNG/WebP/HEIC/HEIF, at most 7 MB each and 24 MB total. The backend must retrieve the actual bytes through the owned Picker selection and reject expired or foreign references. The browser retains the selection after preview. It attempts cleanup when replacing photos, disconnecting, or unmounting the workspace; abrupt navigation or network failure falls back to expiration. Do not persist audio, preview URLs, tokens or transient Picker links in project records.
 
-`room` is `{width, depth}` in meters. `items` is the manually edited layout array `{id, name, x, y, width, depth, angle, color}` (angle 0/90°, color `#rrggbb`). `review` is `null` or `{analysisId, inventory, audio, geometry}`. `inventory` has the same shape as `photo.furniture`, with user edits; `audio` has the shape above with corrections. `geometry` is `{width, depth, confirmed, door: {x, y, width, depth, confirmed}}`, with door-area coordinates relative to the room's top-left corner. A non-null review must reference an owned analysis. A project save should persist the original analysis provenance and reviewed corrections under the owning project. The review geometry does not automatically generate or replace the existing manual layout.
+`room` is `{width, depth}` in meters. `items` is the manually edited layout array `{id, name, x, y, width, depth, angle, color}` (angle 0/90°, color `#rrggbb`). `review` is `null` or `{analysisId, inventory, audio, geometry}`. `inventory` has the same shape as `photo.furniture`, with user edits; `audio` has the shape above with corrections. `geometry` is `{width, depth, confirmed, door: {x, y, width, depth, confirmed}}`, with door-area coordinates relative to the room's top-left corner. A non-null review must reference an owned analysis. A project save atomically persists the original analysis provenance and reviewed corrections under the owning project. The review geometry does not automatically generate or replace the existing manual layout.
+
+The model is `gemini-3.8-flash` on the global Vertex endpoint with ADC. Each analysis uses one image request and one audio request, no automatic retries, and a 100-second request deadline. There is one active analysis per process, a Firestore-backed limit of 20 analyses/day globally and 6/account/day, including failed model attempts. Raw inputs remain transient. Unsaved structured analyses expire after 24 hours with Firestore TTL cleanup; saved originals are retained under the project. The client can retry a canceled request, but cancellation cannot guarantee that the provider stops billing an already accepted call.
+
+GA4 client events use the public measurement ID. Server events require a separate private Measurement Protocol secret. Optional `X-Analytics-Client-Id` and `X-Analytics-Session-Id` headers correlate the consenting browser session; absent/invalid IDs suppress server event delivery. These IDs never authorize data access. No PII, raw media, transcripts, project names, document IDs, or URL queries are analytics parameters.

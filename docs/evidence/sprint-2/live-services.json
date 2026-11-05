@@ -1,0 +1,23 @@
+{
+  "time": "2026-11-05T18:25:34.022Z",
+  "projectId": "roomwise-cs651-lcho",
+  "syntheticOwners": true,
+  "database": {
+    "createListOwnerIsolation": true,
+    "immutableOriginalAndCorrections": true,
+    "updateAndRecursiveDelete": true
+  },
+  "model": {
+    "photo": {
+      "completed": true,
+      "image": "existing-generated-sample-room",
+      "furnitureCount": 8
+    },
+    "audio": {
+      "completed": true,
+      "source": "generated-test-speech",
+      "goalCount": 1,
+      "durationMs": 7570
+    }
+  }
+}

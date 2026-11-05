@@ -1,6 +1,7 @@
 import {randomBytes, createHash} from 'node:crypto';
 import {OAuth2Client} from 'google-auth-library';
 import {ApiError} from '../errors.js';
+import {logEvent} from './telemetry.js';
 
 const scope = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
 const api = 'https://photospicker.googleapis.com/v1';
@@ -65,7 +66,9 @@ export class PhotosService {
   }
   async request(uid, url, options = {}) {
     const connection = this.connection(uid);
-    let response;
+    const started = Date.now(); let outcome = 'failed', response;
+    const operation = new URL(url).hostname.endsWith('.googleusercontent.com') ? 'image' : options.method === 'POST' ? 'create_session' : options.method === 'DELETE' ? 'delete_session' : new URL(url).pathname.endsWith('/mediaItems') ? 'list_items' : 'poll_session';
+    try {
     try {
       const {token} = await connection.client.getAccessToken();
       response = await this.fetch(url, {...options, headers: {...options.headers, Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(20_000), redirect: 'error'});
@@ -77,7 +80,8 @@ export class PhotosService {
     }
     if (response.status === 404 || response.status === 410) throw new ApiError(410, 'PHOTOS_SESSION_EXPIRED', 'This selection expired. Choose photos again.');
     if (!response.ok) throw new ApiError(response.status === 429 ? 429 : 502, 'PHOTOS_UNAVAILABLE', 'Google Photos is unavailable. Try again shortly.');
-    return response;
+    outcome = 'completed'; return response;
+    } finally {logEvent('external_api', {provider: 'google_photos', operation, outcome, status: response?.status || 0, durationMs: Date.now() - started});}
   }
   publicSession(session) {
     return {id: session.id, pickerUri: session.pickerUri, mediaItemsSet: session.mediaItemsSet, pollIntervalMs: session.pollIntervalMs, expiresAt: session.expiresAt};

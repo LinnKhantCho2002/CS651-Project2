@@ -10,4 +10,6 @@ console.log('Server Firebase credentials: Application Default Credentials requir
 try {await access(new URL('../frontend/dist/app.html', import.meta.url)); console.log('Frontend build: present');}
 catch {console.log('Frontend build: missing; run npm run build');}
 console.log('Photos sessions/tokens are held in memory for this local prototype.');
+console.log(`Firestore enabled: ${config.databaseEnabled}; model enabled: ${config.model.enabled}; model: ${config.model.name}. Flags are not live readiness checks.`);
+console.log(`GA4 client configured: ${Boolean(config.ga4.measurementId)}; server secret configured: ${Boolean(config.ga4.apiSecret)}.`);
 console.log('See docs/setup.md and docs/sprint-1.md for remaining live verification.');

@@ -11,9 +11,9 @@ flowchart LR
   API -->|separate OAuth + PKCE| Consent[Google OAuth]
   API -->|create / poll / list / image bytes / delete| Picker[Google Photos Picker]
   API --> Store[Ephemeral per-user token/session store]
-  API -. later .-> Gemini[Photo and audio analysis]
+  API --> Gemini[Vertex Gemini photo and audio analysis]
   API -. later .-> ADK[Requirements / Layout / Explanation agents]
-  API -. later .-> Firestore[Owned projects, analyses, plan versions]
+  API --> Firestore[Owned projects, original analyses and corrections]
 ```
 
 The current root `npm` workspaces provide separate frontend/backend packages without changing the original multipage `.html` URLs. Express serves the esbuild output; no separate frontend development port, proxy, or broad CORS policy is needed. Dependency versions are pinned in manifests and `package-lock.json`.
@@ -22,16 +22,16 @@ The current root `npm` workspaces provide separate frontend/backend packages wit
 
 | Module | Proposed work | Guardrails |
 | --- | --- | --- |
-| VoiceBriefRecorder | Implemented client microphone, playback, re-recording, and cleanup; server upload contract is proposed | Fresh audio required for analysis; cap duration/size; client limits are not security controls |
-| Analyses + AnalysisReviewPanel | Review UI and adapter exist; Gemini image/audio processing is pending | Credentials server-side; schema validation; source-image references; represent uncertainty |
-| Projects + ProjectHistory | Client controls exist; Firestore create/list/read/update/delete is pending | Ownership on every operation; explicit delete; recursive child cleanup; no browser fallback storage |
+| VoiceBriefRecorder | Implemented client microphone, playback, re-recording, and cleanup; encoded server validation implemented | Fresh audio required for analysis; cap duration/size; client limits are not security controls |
+| Analyses + AnalysisReviewPanel | Actual owned photo bytes and validated audio processed by Gemini; results reviewed before save | Credentials server-side; schema validation; source-image references; represent uncertainty |
+| Projects + ProjectHistory | Account-owned Firestore CRUD with original analysis provenance, corrections and recursive deletion | Ownership on every operation; explicit delete; recursive child cleanup; no browser fallback storage |
 | Planning + PlanningStatus | Pinned supported ADK package; sequential Requirements, Layout, Explanation agents | Current SDK/version feasibility check before installation; job status for slow work |
 | validateLayout | Shared deterministic bounds/overlap/confirmed door checks | Extend the original `checkLayout`; model output cannot override validation or user identity |
 | RecommendationPanel | Reasons, unresolved conflicts, prioritized action list | Ground output in reviewed inputs; explicit user action saves a version |
 | Telemetry | GA4 client/server events, authenticated frontend-error intake, Cloud Logging | No raw photos/audio/tokens; define completion/save/repeat-use denominators before collection |
 | Admin | Optional protected UI and customer route if instructor scope requires it | Verified custom claim; server secrets; no plaintext credential form in frontend |
 
-Do not install GenAI/ADK or create paid resources merely to populate these seams. Select models/packages and verify provider readiness when those features begin. Firestore and model routes currently return authenticated 501 responses so consumers can agree contracts without fake persistence or generated output.
+GenAI SDK/model and Firestore are now implemented after billing, IAM, API and live-service checks. ADK planning remains deferred and returns authenticated 501 responses. Analysis limits bound provider usage; no model credentials are included in the browser. Server-to-server GA4 delivery additionally requires the private Measurement Protocol secret; see the current integration evidence for configuration blockers.
 
 ## Deployment/storage boundary
 

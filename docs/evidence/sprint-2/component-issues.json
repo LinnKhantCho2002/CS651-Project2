@@ -1,0 +1,42 @@
+[
+  {
+    "file": "backend/src/schemas.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/27",
+    "parent": 11
+  },
+  {
+    "file": "backend/src/routes/workspace.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/28",
+    "parent": 13
+  },
+  {
+    "file": "backend/src/services/media.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/29",
+    "parent": 13
+  },
+  {
+    "file": "backend/src/services/gemini.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/30",
+    "parent": 14
+  },
+  {
+    "file": "backend/src/services/projects.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/31",
+    "parent": 16
+  },
+  {
+    "file": "backend/src/services/telemetry.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/32",
+    "parent": 21
+  },
+  {
+    "file": "frontend/src/telemetry.js",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/33",
+    "parent": 20
+  },
+  {
+    "file": "firestore.rules",
+    "url": "https://github.com/LinnKhantCho2002/CS651-Project2/issues/34",
+    "parent": 16
+  }
+]
