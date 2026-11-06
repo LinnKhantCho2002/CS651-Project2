@@ -22,7 +22,7 @@ test('health/config are public; config exposes no server secrets', async t => {
   assert.equal((await request('/api/health')).status, 200);
   const response = await request('/api/config');
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await response.json(), {firebase: null, photosConfigured: false, signInConfigured: false, analyticsMeasurementId: null});
+  assert.deepEqual(await response.json(), {firebase: null, photosConfigured: false, signInConfigured: false});
   for (const path of ['/.env', '/backend/src/server.js', '/package-lock.json']) assert.equal((await request(path)).status, 404);
 });
 test('provider exchange failure returns the recoverable app flow without exposing provider details', async t => {

@@ -52,7 +52,7 @@ Before demonstrating: obtain the exact Google account the instructor will use; a
 - No Google/Firebase credentials are committed. The local `.env` and server-side Secret Manager bindings are configured for `roomwise-cs651-lcho`; values are excluded from Git. Local automated tests use isolated injected providers, never a runtime demo login.
 - OAuth tokens/connections are process-local and expire; restart requires reconnecting. A shared, encrypted token/session store is required before multiple backend instances or durable connections.
 - Imported Photos selections are retained for analysis. Cleanup is attempted on replacement, cancellation, disconnect, workspace unmount or sign-out. An abrupt page exit, network failure or restart may leave a provider session until it expires. Previews are temporary browser object URLs.
-- Signed-out visitors can edit the public illustrative room. The editor remounts on account changes, clearing tab-local saved layouts. Account-owned projects and structured analyses can be saved to Firestore when configured; raw media remains transient.
+- Signed-out visitors can edit the public illustrative room. The editor remounts on account changes, clearing tab-local saved layouts. Nothing is saved to Firestore yet.
 - Run with HTTPS for deployment; the server then uses Secure cookies. The configured full-page sign-in and Content Security Policy were checked on the deployed app with two real accounts.
 
 ## Sprint 2 frontend verification
@@ -67,7 +67,7 @@ node frontend/test/sprint2-smoke.mjs
 
 If Playwright is provided outside the repository, set `ROOMWISE_PLAYWRIGHT_MODULE` to its module path. Set `ROOMWISE_TEST_ENGINE=chrome` or `webkit` to run one browser. Screenshots and results are written under `output/sprint-2/frontend/`.
 
-The smoke flow covers WebM/Opus and MP4 recording/playback, simulated permission denial, removal, photo selection replacement, retry/cancel, malformed analysis results, review edits and measurement confirmation, project create/reopen/update/delete, and clearing account state. This is frontend fixture evidence against the [implemented contract](api.md#sprint-2-implemented-contract). Physical microphone/Safari acceptance and live Gemini, Firestore, and instructor access remain separate checks.
+The smoke flow covers WebM/Opus and MP4 recording/playback, simulated permission denial, removal, photo selection replacement, retry/cancel, malformed analysis results, review edits and measurement confirmation, project create/reopen/update/delete, and clearing account state. This is frontend evidence against the [proposed contract](api.md#proposed-sprint-2-frontend-contract). Physical microphone/Safari acceptance and live Gemini, Firestore, and instructor access remain separate checks.
 
 ## Primary references
 
@@ -80,16 +80,10 @@ The smoke flow covers WebM/Opus and MP4 recording/playback, simulated permission
 
 Dependency note: the local npm 11 `npm ls` command flags Firebase Firestore's original `~1.9.0` gRPC range despite the intentional root override to `1.14.6`. The clean install, build, backend tests, container build/runtime, and audit pass. Firestore is not used by the current browser code; reassess the override with future SDK upgrades.
 
-## Sprint 2 cloud integration
+## Gemini photo and voice analysis
 
-Use the shared Firebase project; teammates do not need separate Firebase projects. The four Firebase web values remain public configuration. Never share the full server `.env`, service-account keys, OAuth secrets, or a GA4 server secret.
+Follow [Gemini setup](gemini-setup.md) to configure `GEMINI_API_KEY` and `GEMINI_MODEL` on the server, run Analyze room, and perform live acceptance. Existing Firebase and Photos setup is still required. Tests use injected Gemini responses and do not establish live model access.
 
-Set `FIRESTORE_ENABLED=true`, `GEMINI_ENABLED=true`, `GOOGLE_CLOUD_PROJECT=roomwise-cs651-lcho`, `GOOGLE_CLOUD_LOCATION=global`, `GEMINI_MODEL=gemini-3.8-flash`, and `GA4_MEASUREMENT_ID=G-12LKJ40XJS` only after confirming your authorized cloud access. Local ADC may need `gcloud auth application-default login` after university reauthentication expires. Production uses the runtime service account with `roles/firebaseauth.viewer`, `roles/datastore.user` and `roles/aiplatform.user`.
+## Photo-estimated editable room
 
-Install ffmpeg locally so `ffprobe` is on PATH; the manual Docker image already includes it. `/api/health` reports configuration flags, not live provider success. The private `GA4_API_SECRET` is pending permitted Analytics-console access; client analytics can be configured independently. Do not invent a secret or put it in frontend code.
-
-See [current validation and open gates](sprint-2.md) and [API](api.md). Missing configuration returns explicit errors; no demo result substitutes for a real provider or database operation.
-
-## Tested localhost analysis workflow
-
-[November 5 local verification](local-verification.md) records the joined Express → Gemini photo/audio → Firestore analysis/review/project workflow for WebM and MP4, including account isolation and cleanup. The shared `.env` does not contain user ADC: each developer must authenticate their own permitted account. A working gcloud CLI login alone does not establish working Application Default Credentials.
+Follow [photo-to-layout setup and limits](photo-layout.md). Analyze again to obtain the new placement estimates, confirm room and doorway geometry, optionally enter measured furniture sizes, and choose Build editable layout. The production build and automated geometry/API tests run through `npm run check`; browser fixture coverage remains separate from live provider and Firestore acceptance.

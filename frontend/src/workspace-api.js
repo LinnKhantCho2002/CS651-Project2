@@ -1,5 +1,5 @@
 import {apiRequest} from './auth.jsx';
-import {track} from './telemetry.js';
+import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
 
 // Client limits are usability guards. The backend must independently enforce them.
 export const mediaLimits = {maxDurationMs: 120_000, minDurationMs: 1_000, maxAudioBytes: 10 * 1024 * 1024};
@@ -19,8 +19,12 @@ function readInventory(items) {
     if (!object(item) || !text(item.id) || !item.id || ids.has(item.id) || !text(item.name) ||
         !text(item.observation) || !strings(item.sourcePhotoIds) || !text(item.uncertainty)) throw invalid();
     ids.add(item.id);
-    const {id, name, observation, sourcePhotoIds, uncertainty} = item;
-    return {id, name, observation, sourcePhotoIds, uncertainty};
+    const {id, name, observation, sourcePhotoIds, uncertainty, placement, dimensions} = item;
+    if (placement != null && !validPlacement(placement)) throw invalid();
+    if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
+    return {id, name, observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty,
+      placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle} : null,
+      ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};
   });
 }
 function readVoice(value) {
@@ -35,12 +39,10 @@ export function readAnalysis(value) {
   return {id: value.id, status: 'completed', photo: {furniture: readInventory(value.photo.furniture), uncertainties: value.photo.uncertainties}, audio: readVoice(value.audio)};
 }
 
-export function readProject(value) {
-  if (!object(value) || !text(value.id) || !value.id || !text(value.name) || !value.name.trim() ||
-      !object(value.room) || !['width', 'depth'].every(key => number(value.room[key]) && value.room[key] >= .2 && value.room[key] <= 20) ||
-      !Array.isArray(value.items) || !value.items.length || value.items.length > 100) throw invalid();
+function readLayoutItems(items) {
+  if (!Array.isArray(items) || !items.length || items.length > 100) throw invalid();
   const ids = new Set();
-  const items = value.items.map(item => {
+  return items.map(item => {
     if (!object(item) || !text(item.id) || !item.id || ids.has(item.id) || !text(item.name) ||
         !['x', 'y', 'width', 'depth', 'angle'].every(key => number(item[key])) ||
         item.width <= 0 || item.depth <= 0 || item.width > 20 || item.depth > 20 ||
@@ -50,6 +52,10 @@ export function readProject(value) {
     const {id, name, x, y, width, depth, angle, color} = item;
     return {id, name, x, y, width, depth, angle, color};
   });
+}
+export function readProject(value) {
+  if (!object(value) || !text(value.id) || !value.id || !text(value.name) || !value.name.trim() || !validRoom(value.room)) throw invalid();
+  const items = readLayoutItems(value.items);
   let review = null;
   if (value.review != null) {
     if (!object(value.review)) throw invalid();
@@ -60,7 +66,20 @@ export function readProject(value) {
     const {width, depth, confirmed, door} = geometry;
     review = {analysisId, inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
   }
-  return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, updatedAt: value.updatedAt};
+  let layout;
+  if (value.layout != null) {
+    const source = value.layout;
+    if (!object(source) || source.source !== 'photo-estimate' || !text(source.analysisId) || !source.analysisId ||
+        !validRoom(source.startingRoom) || !validDoor(source.door, source.startingRoom) || !review || review.analysisId !== source.analysisId ||
+        !['photoPlacementCount', 'estimatedSizeCount'].every(key => Number.isInteger(source[key]) && source[key] >= 0 && source[key] <= 100)) throw invalid();
+    const startingItems = readLayoutItems(source.startingItems);
+    if (startingItems.length !== items.length || startingItems.some(item => !items.some(other => other.id === item.id))) throw invalid();
+    const {x, y, width, depth} = source.door;
+    layout = {source: 'photo-estimate', analysisId: source.analysisId, door: {x, y, width, depth},
+      startingRoom: {width: source.startingRoom.width, depth: source.startingRoom.depth}, startingItems,
+      photoPlacementCount: source.photoPlacementCount, estimatedSizeCount: source.estimatedSizeCount, reviewSignature: layoutSignature(review)};
+  }
+  return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, ...(layout ? {layout} : {}), updatedAt: value.updatedAt};
 }
 
 // Request injection is used by isolated tests only; production always uses Firebase.
@@ -81,7 +100,6 @@ export function createWorkspaceApi(request = apiRequest) {
       if (!photos?.sessionId || !photos.items?.length || !recording?.blob?.size) throw new Error('Choose room photos and record a fresh voice brief first.');
       if (recording.durationMs < mediaLimits.minDurationMs || recording.durationMs > mediaLimits.maxDurationMs || recording.blob.size > mediaLimits.maxAudioBytes) throw new Error('Record a brief between 1 second and 2 minutes, under 10 MB.');
       // Bound the whole request/poll sequence, including a server that never responds.
-      track('analysis_started');
       const controller = new AbortController();
       const abort = () => controller.abort();
       signal?.addEventListener('abort', abort, {once: true});
@@ -99,7 +117,7 @@ export function createWorkspaceApi(request = apiRequest) {
           const analysis = body?.analysis;
           if (!analysis || analysis.id !== id) throw invalid();
           if (analysis.status === 'completed') return readAnalysis(analysis);
-          if (analysis.status === 'failed') throw new Error('The room analysis could not be completed. Your inputs are still here; try again.');
+          if (analysis.status === 'failed') throw new Error(typeof analysis.error?.message === 'string' ? analysis.error.message : 'The room analysis could not be completed. Your inputs are still here; try again.');
           if (!['queued', 'processing'].includes(analysis.status)) throw invalid();
           onStatus('Analyzing your photos and voice brief…');
           await new Promise((resolve, reject) => {
@@ -111,7 +129,6 @@ export function createWorkspaceApi(request = apiRequest) {
           body = await call(`/api/analyses/${segment(id)}`, {signal: controller.signal});
         }
       } catch (error) {
-        if (error.name !== 'AbortError') track('analysis_failed');
         if (timedOut) throw new Error('Analysis took too long. Your inputs are still here; try again.');
         throw error;
       } finally {clearTimeout(timer); signal?.removeEventListener('abort', abort);}
@@ -127,7 +144,6 @@ export function createWorkspaceApi(request = apiRequest) {
       return result;
     },
     async save(id, body, signal) {
-      track('project_save_started');
       const result = await call(id ? `/api/projects/${segment(id)}` : '/api/projects', json(id ? 'PATCH' : 'POST', body, signal));
       const project = readProject(result?.project);
       if (id && project.id !== id) throw invalid();

@@ -1,4 +1,3 @@
-import {reportFailure} from './telemetry.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 
@@ -15,7 +14,7 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     const controller = new AbortController(); active.current = controller;
     setBusy(label); setError(''); setMessage('');
     try {await action(controller.signal);}
-    catch (failure) {if (!controller.signal.aborted) {reportFailure('projects', failure); setError(failure.message || 'The request failed. Try again.');}}
+    catch (failure) {if (!controller.signal.aborted) setError(failure.message || 'The request failed. Try again.');}
     finally {if (!controller.signal.aborted) {active.current = null; setBusy('');}}
   }
   const refresh = () => run('loading', async signal => {

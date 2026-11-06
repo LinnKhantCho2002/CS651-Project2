@@ -7,7 +7,6 @@ import {join} from 'node:path';
 import {build} from 'esbuild';
 import {createApp} from '../../backend/src/app.js';
 import {readConfig} from '../../backend/src/config.js';
-import {validateAudio} from '../../backend/src/services/media.js';
 
 // Only the isolated fixture bundle substitutes authentication. The actual app
 // bundle and backend are tested separately below with their production code.
@@ -45,7 +44,8 @@ const selections = new Map(), projects = new Map(), analyses = new Map();
 let serial = 0, lastAudio = null, polls = 0, writes = 0;
 const samplePhoto = await readFile(join(root, 'frontend/public/images/sample-room.png'));
 const responseAnalysis = id => ({id, status: 'completed', photo: {
-  furniture: [{id: 'fixture-desk', name: 'Desk', observation: 'Beside the window', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Check its width'}],
+  furniture: [{id: 'fixture-desk', name: 'Desk', observation: 'Beside the window', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Check its width', placement: {x: .65, y: .15, width: .2, depth: .3, angle: 90}},
+    {id: 'fixture-sofa', name: 'Sofa', observation: 'Along the left wall', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Confirm size', placement: {x: .05, y: .4, width: .4, depth: .25, angle: 0}}],
   uncertainties: ['The doorway is partially hidden.'],
 }, audio: {transcript: 'Keep the desk and make space by the door.', goals: ['Clear the doorway'], retain: ['Desk'], changes: [], priorities: [], measurements: []}});
 const send = (res, status, data) => {res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify(data));};
@@ -85,8 +85,7 @@ const server = http.createServer(async (req, res) => {
       assert.deepEqual(metadata.photoSelection.itemIds, ['fixture-photo']);
       assert.ok(audio.size > 0 && /^audio\/(webm|mp4)/.test(audio.type));
       assert.ok(metadata.audio.durationMs >= 1000);
-      const decoded = await validateAudio({buffer: Buffer.from(await audio.arrayBuffer())});
-      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs, serverDurationMs: decoded.durationMs};
+      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs};
       const mode = req.headers['x-fixture-analysis-mode'];
       if (mode === 'unavailable') return send(res, 501, {error: {code: 'NOT_IMPLEMENTED', message: 'Later feature'}});
       const id = `analysis-${++serial}`; analyses.set(id, uid);
@@ -185,30 +184,98 @@ async function run(engine, browserType, options) {
     assert.equal(polls, 1);
     await shown('The doorway is partially hidden.');
     await page.getByLabel('Furniture 1', {exact: true}).fill('Standing desk');
+    await page.getByLabel('Furniture 1 width (m)', {exact: true}).fill('1.6');
+    await page.getByLabel('Furniture 1 depth (m)', {exact: true}).fill('0.7');
+    await page.getByRole('checkbox', {name: 'I measured this furniture.', exact: true}).first().check();
     await page.getByLabel('Room goals', {exact: false}).fill('Keep a clear path to the door');
     await page.getByLabel('Project name').fill('Fixture living room');
     await button('Save project').click(); await shown('Confirm the room dimensions and doorway area');
     assert.equal(writes, 0);
+    assert.ok(await button('Build editable layout').isDisabled());
+    await page.getByLabel('Confirmed room width (m)', {exact: true}).fill('6');
+    await page.getByLabel('Confirmed room depth (m)', {exact: true}).fill('4');
+    await page.getByLabel('Door area X (m)', {exact: true}).fill('5.2');
+    await page.getByLabel('Door area Y (m)', {exact: true}).fill('3.2');
+    await page.getByLabel('Door area width (m)', {exact: true}).fill('0.8');
+    await page.getByLabel('Door area depth (m)', {exact: true}).fill('0.8');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
+    await button('Build editable layout').click(); await shown('Your room, ready to rearrange.');
+    const canvas = page.getByRole('group', {name: 'Editable top-down room plan', exact: true});
+    assert.equal(await canvas.locator('[data-item]').count(), 2);
+    assert.equal(await page.locator('.sample-source').count(), 0);
+    assert.equal(await canvas.getByText('Window · fixed').count(), 0);
+    const doorway = canvas.getByLabel('Confirmed doorway clearance').locator('rect');
+    assert.equal(await doorway.getAttribute('x'), '560');
+    assert.equal(await doorway.getAttribute('y'), '360');
+    assert.equal(await page.getByLabel('Width (m)', {exact: true}).inputValue(), '1.6');
+    assert.equal(await page.getByLabel('Depth (m)', {exact: true}).inputValue(), '0.7');
+    const desk = canvas.locator('[data-item="fixture-desk"]');
+    assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
+    await button('Move right').click();
+    assert.equal(Number(await desk.getAttribute('data-x')), 4);
+    await button('Starting estimate').click();
+    assert.equal(Number(await page.locator('[data-item="fixture-desk"]').getAttribute('data-x')), 3.9);
+    assert.ok(await button('Rotate 90°').isDisabled());
+    await button('Your layout').click(); await button('Rotate 90°').click();
+    await page.getByLabel('Width (m)', {exact: true}).fill('1.8');
+    assert.equal(Number(await desk.locator('rect').first().getAttribute('width')), 180);
+    // Real pointer dragging stays within room bounds and leaves the baseline intact.
+    const box = await desk.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 - 30, box.y + box.height / 2 + 30, {steps: 4}); await page.mouse.up();
+    assert.notEqual(Number(await desk.getAttribute('data-x')), 4);
+    const editedX = await desk.getAttribute('data-x');
+    await page.getByLabel('Furniture 1', {exact: true}).fill('Updated desk');
+    await shown('Your review has changed.');
+    assert.equal(await desk.getAttribute('data-x'), editedX);
+    assert.ok(await button('Save layout').isDisabled());
+    await button('Save project').click(); await shown('The review has changed. Update your editable layout');
+    page.once('dialog', dialog => dialog.dismiss()); await button('Update editable layout').click();
+    assert.equal(await desk.getAttribute('data-x'), editedX);
+    page.once('dialog', dialog => dialog.accept()); await button('Update editable layout').click();
+    assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
+    await button('Reset layout').click();
+    await page.getByLabel('Room width (m)', {exact: true}).fill('7');
+    assert.equal(await page.getByLabel('Confirmed room width (m)', {exact: true}).inputValue(), '7');
+    assert.equal(await page.getByLabel('I checked the room dimensions.').isChecked(), false);
+    assert.ok(await button('Update editable layout').isDisabled());
+    await button('Starting estimate').click();
+    assert.equal(await page.getByLabel('Room width (m)', {exact: true}).inputValue(), '6');
+    await button('Your layout').click();
+    await page.getByLabel('Room width (m)', {exact: true}).fill('6');
+    await page.getByLabel('I checked the room dimensions.').check();
+    await page.locator('#room-canvas-section').screenshot({path: join(output, `${engine}-photo-layout-fixture.png`)});
     await button('Save project').click(); await shown('Saved Fixture living room.');
     assert.equal(projects.size, 1);
     const first = [...projects.values()][0].project;
-    assert.equal(first.review.inventory[0].name, 'Standing desk');
+    assert.equal(first.review.inventory[0].name, 'Updated desk');
     assert.deepEqual(first.review.audio.goals, ['Keep a clear path to the door']);
+    assert.equal(first.items.length, 2); assert.equal(first.layout.source, 'photo-estimate');
+    assert.equal(first.layout.startingItems[0].x, 3.9);
+    assert.deepEqual(first.layout.door, {x: 5.2, y: 3.2, width: .8, depth: .8});
     const [previousSelection] = selections.keys();
     await button('Choose room photos').click(); await shown('1 room photo imported');
     assert.equal(selections.size, 1); assert.ok(!selections.has(previousSelection));
     await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
+    await button('Save layout').click();
+    await page.getByRole('link', {name: 'My saved layout (1)', exact: true}).click();
+    await shown('Your room, arranged your way.');
+    assert.equal(await page.locator('[data-item]').count(), 2);
+    assert.equal(await page.getByLabel('Confirmed doorway clearance').count(), 1);
+    await button('Continue editing').click(); await shown('Loaded your saved layout.');
+    assert.equal(await page.locator('[data-item]').count(), 2);
     await page.setViewportSize({width: 390, height: 844});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
     await page.reload(); await button('Open Fixture living room').click(); await shown('Opened Fixture living room.');
-    assert.equal(await page.getByLabel('Furniture 1', {exact: true}).inputValue(), 'Standing desk');
+    assert.equal(await page.getByLabel('Furniture 1', {exact: true}).inputValue(), 'Updated desk');
+    assert.equal(await page.locator('[data-item]').count(), 2);
+    assert.equal(await page.locator('.sample-source').count(), 0);
     await page.getByLabel('Project name').fill('Renamed room');
     await button('Move right').click(); await button('Update project').click(); await shown('Saved Renamed room.');
     assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
-    assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'side').x, first.items.find(i => i.id === 'side').x);
+    assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
     await page.evaluate(() => {window.fixtureMicDenied = false;});
     await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000}).catch(async error => {console.error(engine, await page.locator('.voice-brief').innerText()); throw error;});
     await button('Sign out').click(); await shown('signed out');
@@ -227,7 +294,7 @@ async function run(engine, browserType, options) {
     assert.equal(await button('Record voice brief').count(), 0);
     assert.equal(await page.locator('.project-history').count(), 0);
     assert.deepEqual(pageErrors, []);
-    return {engine, version: browser.version(), syntheticAudio: lastAudio, checks: ['permission denial/retry', 'native recording, playback, removal and real server audio validation', '501 and malformed responses', 'cancel and poll', 'edited review and confirmed measurements', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+    return {engine, version: browser.version(), syntheticAudio: lastAudio, checks: ['permission denial/retry', 'native recording, playback and removal', '501 and malformed responses', 'cancel and poll', 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
   } finally {await browser.close();}
 }
 try {

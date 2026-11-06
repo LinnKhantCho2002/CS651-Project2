@@ -1,4 +1,3 @@
-import {reportFailure} from './telemetry.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {apiRequest, useSession} from './auth.jsx';
 
@@ -61,7 +60,7 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
           apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'}).catch(() => {});
         }
         setSelection(null); setPhase('idle');
-      } catch (error) {reportFailure('photos', error);
+      } catch (error) {
         for (const photo of loaded) URL.revokeObjectURL(photo.url);
         if (!disposed && ticket === generation.current) {
           setPhase('error'); setMessage(error.message);
@@ -75,7 +74,7 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
   async function connect() {
     setBusy(true); setMessage('');
     try {const data = await apiRequest('/api/photos/oauth/start', {method: 'POST'}); location.assign(data.authorizationUrl);}
-    catch (error) {reportFailure('photos', error);setMessage(error.message); setBusy(false);}
+    catch (error) {setMessage(error.message); setBusy(false);}
   }
   async function cancel({announce = true} = {}) {
     generation.current++; const id = currentSelection.current;
@@ -96,13 +95,13 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
       }
       currentSelection.current = data.id; setSelection(data); setPhase('picking');
       setMessage('Open Google Photos below, choose still photos, and return here. Your selection will load automatically.');
-    } catch (error) {reportFailure('photos', error);if (ticket === generation.current) setMessage(error.message);}
+    } catch (error) {if (ticket === generation.current) setMessage(error.message);}
     finally {if (ticket === generation.current) setBusy(false);}
   }
   async function disconnect() {
     setBusy(true);
     try {await cancel({announce: false}); await apiRequest('/api/photos/connection', {method: 'DELETE'}); clearPreviews(); setConnection({connected: false}); setMessage('Photos disconnected from Roomwise.');}
-    catch (error) {reportFailure('photos', error);setMessage(error.message);} finally {setBusy(false);}
+    catch (error) {setMessage(error.message);} finally {setBusy(false);}
   }
   return <section className="panel photo-import" aria-labelledby="photo-import-title"><div className="eyebrow">YOUR ROOM PHOTOS</div><h2 id="photo-import-title">Start with the space you have.</h2><p className="muted">Choose up to 12 still photos from Google Photos. You control which photos are shared with Roomwise.</p><p><strong>Google Photos: </strong>{!user ? 'Sign in first' : !photosConfigured ? 'Needs setup' : !connection ? 'Checking connection…' : connection.connected ? 'Connected' : 'Not connected'}</p><div className="photo-actions">{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={disabled || busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={disabled || busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={() => cancel()}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">The Google Photos OAuth client needs configuration before photos can be imported.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Retrieving selected image bytes…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}</figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">These photos will be used when you choose Analyze room.</p>}</section>;
 }
