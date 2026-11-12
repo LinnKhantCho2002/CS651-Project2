@@ -1,5 +1,22 @@
 # Local setup
 
+## Team development
+
+Install Node 24.12+, the Google Cloud CLI and FFmpeg (including `ffprobe`). Run from the repo root:
+
+```sh
+npm ci
+npm run dev:team
+```
+
+The first run opens Google sign-in. Choose your authorized school account. Open [Roomwise on localhost](http://localhost:8080/app.html), sign into the app, and connect Google Photos. Subsequent launches reuse the local Roomwise ADC profile. Run `npm run dev:team -- --login` to refresh credentials or switch accounts. Keep port 8080 available so the registered OAuth callbacks match.
+
+The launcher uses the repository's public Firebase web settings and OAuth client IDs. It retrieves the two OAuth secrets from Secret Manager with the same ADC used by the backend. Only the Express process receives these values. The local server binds to loopback and the launcher skips `.env` and GA4. The separate Google credential profile lives under `~/.roomwise/roomwise-cs651-lcho/gcloud/`; keep that directory private. The existing manual `npm run dev` flow remains available.
+
+Developers need Secret Accessor on `roomwise-google-signin-client-secret` and `roomwise-photos-client-secret`, plus the project permissions for quota use, Firebase Auth verification, Firestore, and Vertex AI. Google Photos import also needs an account enrolled in the Photos OAuth testing audience. The launcher checks authentication and secret access at startup. Firestore and Vertex permissions are exercised by their respective app features.
+
+**Billing.** The launcher targets `roomwise-cs651-lcho` for Vertex AI and quota attribution. The Cloud Billing account linked to that project pays for billable usage, including calls from teammates' laptops. ADC establishes which developer is authorized. The project's existing analysis limits still apply. An Analyze room attempt can make one photo call and one audio call.
+
 ## Baseline
 
 1. Use Node 24.12+ (the `.nvmrc` selects Node 24), then run `npm ci` at the repository root.

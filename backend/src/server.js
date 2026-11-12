@@ -2,7 +2,7 @@ import {createApp} from './app.js';
 import {readConfig} from './config.js';
 const config = readConfig();
 const {app, close} = createApp({config});
-const server = app.listen(config.port, '0.0.0.0', () => {
+const server = app.listen(config.port, process.env.ROOMWISE_LISTEN_HOST || '0.0.0.0', () => {
   console.log(`Roomwise: ${config.origin} (port ${config.port})`);
   console.log(`Firebase configuration: ${config.authConfigured ? 'present; live verification required' : 'missing'}. Photos configuration: ${config.photosConfigured ? 'present; consent required' : 'missing'}.`);
 });

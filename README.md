@@ -8,7 +8,16 @@ Sprint 1 now runs **October 26–November 1, 2026**, rescheduled on October 27 b
 
 ## Run locally
 
-Use Node 24.12 or newer and npm. From the repository root:
+**Team development.** Install Node 24.12+, the Google Cloud CLI and FFmpeg. From the repository root:
+
+```sh
+npm ci
+npm run dev:team
+```
+
+On the first run, choose your authorized school Google account. Open [Roomwise on localhost](http://localhost:8080/app.html). The launcher loads the team configuration and retrieves the two OAuth secrets using your Google credentials. [Team setup and billing](docs/setup.md#team-development).
+
+**Manual or example-only setup.** From the repository root:
 
 ```sh
 npm ci
