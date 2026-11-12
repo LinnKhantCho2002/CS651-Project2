@@ -6,6 +6,22 @@ Sprint 1 now runs **October 26–November 1, 2026**, rescheduled on October 27 b
 
 [Live application](https://roomwise-348532082235.us-west1.run.app) · [Sprint board](https://github.com/users/LinnKhantCho2002/projects/1) · [Milestone](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/1)
 
+## Deliverables
+
+Progress on every Project 2 deliverable is tracked in one pinned issue: **[Project 2 Deliverables tracker #46](https://github.com/LinnKhantCho2002/CS651-Project2/issues/46)**. Its checklist links each deliverable to the issues that complete it, and GitHub shows overall progress there. Deliverable issues carry the `deliverable` label ([filter](https://github.com/LinnKhantCho2002/CS651-Project2/issues?q=label%3Adeliverable)).
+
+| Deliverable | Issues | Owner(s) |
+|---|---|---|
+| Issue board and sprint milestones | [Sprint 1](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/1) · Sprint 2 · [Sprint 3](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/3) | Team |
+| Meetings and minutes | [#44](https://github.com/LinnKhantCho2002/CS651-Project2/issues/44) | Shubham |
+| Testing | [#37](https://github.com/LinnKhantCho2002/CS651-Project2/issues/37), [#24](https://github.com/LinnKhantCho2002/CS651-Project2/issues/24), [#45](https://github.com/LinnKhantCho2002/CS651-Project2/issues/45) | Linn, Priyansh |
+| Documentation | [#23](https://github.com/LinnKhantCho2002/CS651-Project2/issues/23), [#44](https://github.com/LinnKhantCho2002/CS651-Project2/issues/44) | Shubham |
+| Analytics reports | [#20](https://github.com/LinnKhantCho2002/CS651-Project2/issues/20), [#21](https://github.com/LinnKhantCho2002/CS651-Project2/issues/21), [#32](https://github.com/LinnKhantCho2002/CS651-Project2/issues/32), [#33](https://github.com/LinnKhantCho2002/CS651-Project2/issues/33) | Sean |
+| ADK agents (requirements, layout, explanation) | [#41](https://github.com/LinnKhantCho2002/CS651-Project2/issues/41), [#42](https://github.com/LinnKhantCho2002/CS651-Project2/issues/42), [#43](https://github.com/LinnKhantCho2002/CS651-Project2/issues/43) | Priyansh, Sean |
+| Final analytics PDF, presentation/video, Canvas submission | Listed in [#46](https://github.com/LinnKhantCho2002/CS651-Project2/issues/46); issues to be created | Team |
+
+Issues #41–#45 were added from the Project 2 proposal minutes of meeting, which agreed items that were not yet on the board. Existing issue ownership was not changed.
+
 ## Run locally
 
 Use Node 24.12 or newer and npm. From the repository root:
