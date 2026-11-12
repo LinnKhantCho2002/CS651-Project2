@@ -18,6 +18,12 @@ export function reviewProblem(review) {
   const {width, depth, door} = geometry;
   if (!inventory.every(item => item.name.trim())) return 'Name or remove each furniture entry before saving.';
   if (!audio.goals.some(goal => goal.trim())) return 'Add at least one room goal before saving.';
+  // Match the saved-project API's limits for each list in the voice brief.
+  for (const [key, label] of voiceFields) {
+    const lines = audio[key];
+    if (lines.length > 30) return `${label} can have at most 30 lines.`;
+    if (lines.some(line => line.length > 1000)) return `${label} can have at most 1,000 characters per line.`;
+  }
   if (!geometry.confirmed || !door.confirmed) return 'Confirm the room dimensions and doorway area before saving the reviewed analysis.';
   if (!(width >= .2 && width <= 20 && depth >= .2 && depth <= 20)) return 'Enter room dimensions between 0.2 and 20 meters.';
   if (!(door.x >= 0 && door.y >= 0 && door.width > 0 && door.depth > 0 && door.x + door.width <= width + 1e-9 && door.y + door.depth <= depth + 1e-9)) return 'The confirmed doorway area must fit inside the room.';

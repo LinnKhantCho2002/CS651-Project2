@@ -191,6 +191,16 @@ async function run(engine, browserType, options) {
     assert.equal(writes, 0);
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
+    const goals = page.getByLabel('Room goals', {exact: false});
+    await goals.fill(Array.from({length: 31}, (_, index) => `Goal ${index + 1}`).join('\n'));
+    await button('Save project').click();
+    await page.getByRole('alert').filter({hasText: 'Room goals can have at most 30 lines.'}).waitFor();
+    assert.equal(writes, 0);
+    await goals.fill('x'.repeat(1001));
+    await button('Save project').click();
+    await page.getByRole('alert').filter({hasText: 'Room goals can have at most 1,000 characters per line.'}).waitFor();
+    assert.equal(writes, 0);
+    await goals.fill('Keep a clear path to the door');
     await button('Save project').click(); await shown('Saved Fixture living room.');
     assert.equal(projects.size, 1);
     const first = [...projects.values()][0].project;
