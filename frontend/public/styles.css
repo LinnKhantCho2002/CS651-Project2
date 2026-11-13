@@ -49,4 +49,5 @@
 .project-list{list-style:none;padding:0;margin:.75rem 0 0}
 .project-list li{justify-content:space-between;padding:.7rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 @media(max-width:650px){.review-grid{grid-template-columns:1fr}}
+
 .review-furniture-size{margin-top:.75rem}.build-layout-action{border-top:1px solid var(--line);padding-top:1.25rem;margin-top:1.25rem;display:flex;flex-wrap:wrap;gap:.85rem;align-items:center}.build-layout-action>div{flex:1 1 360px}.build-layout-action h3{font-size:1.15rem;font-weight:700}.build-layout-action p{margin-bottom:0}.build-layout-action>.app-note{flex-basis:100%}.your-room-source{margin:24px 0;background:#edf2e8}.your-room-source h2{font-size:27px;letter-spacing:-.7px;margin:12px 0}.your-room-source p{max-width:850px}.canvas-panel{scroll-margin-top:24px}@media(max-width:575px){.build-layout-action>.btn{width:100%}.source-tags span{overflow-wrap:anywhere}}

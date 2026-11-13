@@ -4,10 +4,11 @@ import {ApiError} from '../errors.js';
 import {photoSchema, audioSchema} from '../schemas.js';
 import {logEvent} from './telemetry.js';
 // Vertex accepts a subset of schema keywords. Runtime validation retains all limits.
-function modelSchema(value) {
+export function modelSchema(value) {
   if (Array.isArray(value)) return value.map(modelSchema);
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => ['type', 'properties', 'items', 'required', 'description'].includes(key)).map(([key, item]) => [key, key === 'properties' ? Object.fromEntries(Object.entries(item).map(([name, schema]) => [name, modelSchema(schema)])) : modelSchema(item)]));
+  if (Object.hasOwn(value, 'const')) {const {const: literal, ...rest} = value; return {...modelSchema(rest), enum: [literal]};}
+  return Object.fromEntries(Object.entries(value).filter(([key]) => ['type', 'properties', 'items', 'required', 'description', 'anyOf', 'enum'].includes(key)).map(([key, item]) => [key, key === 'properties' ? Object.fromEntries(Object.entries(item).map(([name, schema]) => [name, modelSchema(schema)])) : modelSchema(item)]));
 }
 export class GeminiService {
   constructor(config, {client} = {}) {this.config = config; this.client = client;}
@@ -35,9 +36,9 @@ export class GeminiService {
       throw new ApiError(status === 429 ? 429 : 502, status === 429 ? 'MODEL_CAPACITY' : 'MODEL_UNAVAILABLE', status === 429 ? 'The model is busy. Please try again later.' : 'The model could not complete a reliable analysis. Your inputs are still here; try again.');
     } finally {logEvent('external_api', {provider: 'gemini', operation: kind, outcome, requestId, durationMs: Date.now() - started});}
   }
-  // Labels preserve source-photo provenance; observations never set editor positions.
+  // Placement is a provisional existing-room footprint, never a measured plan.
   async photo(images, signal, requestId) {
-    const parts = [{text: 'List visible furniture once per distinct object across these photos. Use a unique short id for each item, a plain name, a visual observation, uncertainty text (empty if none), and sourcePhotoIds matching the supplied photo labels. Do not derive geometry. Include general photo uncertainties.'}];
+    const parts = [{text: 'List visible furniture once per distinct object across these photos. Use a unique short id for each item, a plain name, a visual observation, uncertainty text (empty if none), and sourcePhotoIds matching the supplied photo labels. Estimate placement in ONE consistent top-down rectangular room frame across viewpoints: x increases rightward from the left wall and y downward from the top wall. Include placement {x,y,width,depth,angle} for each item, or null if ambiguous. x/y locate the top-left and width/depth are the FINAL ROTATED footprint extents along room axes, expressed as fractions of room width/depth. Keep x+width and y+depth at most 1; width/depth must be positive. Angle is 0 or 90 degrees. Estimate the existing arrangement, not requested rearrangements. Do not derive exact physical measurements. Include general photo uncertainties and explain uncertain placement.'}];
     for (const image of images) parts.push({text: `Photo ID: ${image.id}`}, {inlineData: {data: image.bytes.toString('base64'), mimeType: image.mimeType}});
     const result = await this.generate('photo_analysis', photoSchema, parts, signal, requestId);
     if (new Set(result.furniture.map(item => item.id)).size !== result.furniture.length || result.furniture.some(item => item.sourcePhotoIds.some(id => !images.some(image => image.id === id)))) throw new ApiError(502, 'INVALID_MODEL_SOURCES', 'Photo analysis returned inconsistent references. Try again.');

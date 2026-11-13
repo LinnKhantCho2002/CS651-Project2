@@ -1,3 +1,4 @@
+import {reportFailure} from './telemetry.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {mediaLimits} from './workspace-api.js';
 
@@ -82,6 +83,7 @@ export function VoiceBriefRecorder({onChange, disabled = false}) {
         if (duration >= mediaLimits.maxDurationMs) finish();
       }, 100);
     } catch (error) {
+      reportFailure('recorder', error);
       stream?.getTracks().forEach(track => track.stop());
       if (ticket !== generation.current) return;
       discardSession(); setPhase('idle');

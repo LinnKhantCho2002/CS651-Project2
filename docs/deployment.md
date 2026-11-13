@@ -1,14 +1,14 @@
 # Manual deployment and current service
 
-The frontend and Express API are deployed together at **https://roomwise-348532082235.us-west1.run.app**. Deployment was performed manually on October 27, 2026; no CI/CD or automatic deployment pipeline was added.
+The frontend and Express API are deployed together at **https://roomwise-348532082235.us-west1.run.app**. The current Sprint 2 deployment was performed manually on November 5, 2026; no CI/CD or automatic deployment pipeline was added.
 
 | Setting | Current value |
 | --- | --- |
 | Project / region | `roomwise-cs651-lcho` / `us-west1` |
-| Service / ready revision | `roomwise` / `roomwise-00004-xww` |
-| Image | `us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:sprint1-20261027-v3` |
+| Service / ready revision | `roomwise` / `roomwise-00006-pas` |
+| Image | `us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:sprint2-20261105-v3` |
 | Runtime | Linux amd64, Node 24, nonroot container |
-| Capacity | 512 MiB, 1 CPU, concurrency 20, request timeout 60 seconds |
+| Capacity | 1 GiB, 1 CPU, concurrency 8, request timeout 120 seconds |
 | Scaling | Minimum 0, maximum 1, request-based CPU |
 | Service account | `roomwise-runtime@roomwise-cs651-lcho.iam.gserviceaccount.com` |
 | Secrets | `roomwise-photos-client-secret`, `roomwise-google-signin-client-secret` |
@@ -26,10 +26,10 @@ A host credential path does not exist inside the container. For configured local
 
 ## Repeat a manual deployment
 
-Use the education account and always pass `--project=roomwise-cs651-lcho`; do not rely on the CLI's global default. Verify available credits and authorization before increasing spend. The existing approval permits up to $5 of education credits for Sprint 1 deployment/testing. Zero minimum instances and one maximum instance reduce usage; they are not a hard billing cap. Billing can lag, and no exact cost total is claimed here.
+Use the education account and always pass `--project=roomwise-cs651-lcho`; do not rely on the CLI's global default. Verify available credits and authorization before increasing spend. The existing approval permits up to $5 of education credits for this Sprint 2 integration/deployment/testing. Zero minimum instances and one maximum instance reduce usage; they are not a hard billing cap. Billing can lag, and no exact cost total is claimed here.
 
 1. Build/push a uniquely tagged Linux amd64 image to the existing `roomwise` Artifact Registry repository. Local Docker builds avoid Cloud Build usage.
-2. Prepare an **external, ignored** YAML file containing only the public runtime values from `.env.example`: Firebase web config, `APP_ORIGIN`, both client IDs, and both exact redirect URIs. Keep secrets in Secret Manager.
+2. Prepare an **external, ignored** YAML file containing only the public runtime values from `.env.example`: Firebase web config, `APP_ORIGIN`, both client IDs, both exact redirect URIs, Firestore/Gemini enable flags, model/project/location, daily analysis limit and the public GA4 measurement ID. Keep secrets in Secret Manager.
 3. Deploy manually, substituting your new image tag and external environment-file path:
 
 ```sh
@@ -38,12 +38,14 @@ gcloud run deploy roomwise \
   --image=us-west1-docker.pkg.dev/roomwise-cs651-lcho/roomwise/app:YOUR_TAG \
   --service-account=roomwise-runtime@roomwise-cs651-lcho.iam.gserviceaccount.com \
   --env-vars-file=/absolute/path/outside/git/public-env.yaml \
-  --set-secrets=GOOGLE_PHOTOS_CLIENT_SECRET=roomwise-photos-client-secret:latest,GOOGLE_SIGN_IN_CLIENT_SECRET=roomwise-google-signin-client-secret:latest \
-  --min=0 --max=1 --memory=512Mi --cpu=1 --concurrency=20 --timeout=60 \
-  --allow-unauthenticated
+  --update-secrets=GOOGLE_PHOTOS_CLIENT_SECRET=roomwise-photos-client-secret:latest,GOOGLE_SIGN_IN_CLIENT_SECRET=roomwise-google-signin-client-secret:latest \
+  --min-instances=0 --max-instances=1 --memory=1Gi --cpu=1 --concurrency=8 --timeout=120s \
+  --no-traffic --tag=sprint2-check
 ```
 
-The public frontend is intentional; protected application APIs still verify Firebase identity. The runtime account uses attached ADC, Firebase Authentication Viewer, and secret-level accessor grants for the two secrets. No JSON service-account key is embedded. Application errors omit provider payloads and queries. The Cloud Logging `_Default` sink excludes only this service's auth/Photos callback request URLs so OAuth codes are not retained there; other request/application logs remain available.
+4. Verify the candidate health, public configuration and protected-route rejection, plus runtime service-account access, before updating normal traffic. Remove the temporary check tag after promotion.
+
+The existing public-service IAM is preserved. The public frontend is intentional; protected application APIs still verify Firebase identity. The runtime account uses attached ADC, Firebase Authentication Viewer, Datastore User, Vertex AI User, and secret-level accessor grants for the two secrets. No JSON service-account key is embedded. Application errors omit provider payloads and queries. The Cloud Logging `_Default` sink excludes only this service's auth/Photos callback request URLs so OAuth codes are not retained there; other request/application logs remain available.
 
 ## Callback and post-deploy checklist
 
@@ -53,3 +55,11 @@ Firebase authorized domains include `localhost`, `127.0.0.1`, the Firebase domai
 - Photos: `http://localhost:8080/api/photos/oauth/callback` and `https://roomwise-348532082235.us-west1.run.app/api/photos/oauth/callback`.
 
 Keep `APP_ORIGIN` aligned and use Secure cookies on HTTPS. After deployment, verify readiness/traffic, health/static/privacy, invalid-token rejection, Google sign-in, explicit Photos consent, real selected-image bytes and cleanup. Reconnect Photos because deployments lose process-local state. The store is unsuitable for multiple instances or durable connections; implement a shared encrypted store before scaling. Existing lab projects and the Project 1 AWS site were not migrated.
+
+## November 5 verification
+
+[Current revision/traffic](evidence/sprint-2/cloud-run-status.json) records 100% on `roomwise-00006-pas`. The candidate was first deployed with zero normal traffic; health and protected-route rejection were checked before promotion. Existing OAuth secrets, public-service IAM and callbacks were preserved. Temporary check tags/job were removed. No Cloud Build API, Actions workflow or webhook automates deployment.
+
+[Runtime service-account check](evidence/sprint-2/runtime-service-account.json) proved native ffprobe decoding, Firestore access/cleanup and actual Gemini photo inference using production ADC. [Signed-in browser checks](evidence/sprint-2/deployed-browser.json) proved actual account-owned project create, reload/reopen, update, database-console fields and cleanup. A controlled stale-project 404 produced a safe frontend error in [Cloud Logging](evidence/sprint-2/client-error-logging.json), followed by a successful project-list refresh. Only the newly created verification record was removed.
+
+GA4 client configuration is enabled; the server secret/report receipts are still blocked by university Analytics-console access. New-photo/fresh-physical-microphone analysis and two actual teammate workflows are separate pending gates. Photos connections are ephemeral and require reconnecting after deployment. [Complete scope and remaining work](sprint-2.md).

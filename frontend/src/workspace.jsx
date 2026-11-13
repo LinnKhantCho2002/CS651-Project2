@@ -1,3 +1,4 @@
+import {reportFailure} from './telemetry.js';
 import React,{useEffect,useRef,useState,useId} from 'react';
 import {createRoot} from 'react-dom/client';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
@@ -97,7 +98,7 @@ function Workspace(){
    try {
      const result=await workspaceApi.analyze({photos,recording,signal:request.signal,onStatus:message=>{if(!request.signal.aborted)setProgress(message)}});
      if (!request.signal.aborted) {setAnalysis(result);setReview(startReview(result,room));markDirty();}
-   } catch(error) {if(!request.signal.aborted)setAnalysisError(error.message);}
+   } catch(error) {if(!request.signal.aborted){reportFailure('analysis',error);setAnalysisError(error.message);}}
    finally {if(analysisRequest.current===request){analysisRequest.current=null;setProgress('');}}
  }
  function buildLayout() {
@@ -108,7 +109,7 @@ function Workspace(){
      setLayoutContext(result.layout);setSelected(result.items[0].id);setMode('edit');setSaved(null);location.hash='editor';setView('editor');
      setNotice('Your photo-estimated room is ready. Check the placement and sizes, then drag furniture to edit.');markDirty();
      requestAnimationFrame(()=>document.getElementById('room-canvas-section')?.scrollIntoView({behavior:'smooth',block:'start'}));
-   } catch(error) {setNotice(error.message);}
+   } catch(error) {reportFailure('workspace',error);setNotice(error.message);}
  }
  function loadSaved() {const snapshot=saved;loadProject(snapshot);setSaved(snapshot);setNotice('Loaded your saved layout.');markDirty();}
  function loadProject(project) {

@@ -7,6 +7,8 @@ import {join} from 'node:path';
 import {build} from 'esbuild';
 import {createApp} from '../../backend/src/app.js';
 import {readConfig} from '../../backend/src/config.js';
+import {validateAudio} from '../../backend/src/services/media.js';
+import {projectSchema, validate} from '../../backend/src/schemas.js';
 
 // Only the isolated fixture bundle substitutes authentication. The actual app
 // bundle and backend are tested separately below with their production code.
@@ -18,6 +20,13 @@ await mkdir(output, {recursive: true});
 const buildResult = await build({
   entryPoints: [join(root, 'frontend/src/workspace.jsx')], bundle: true, write: false,
   plugins: [{name: 'isolated-workspace-auth', setup(builder) {
+    // The Windows WebKit build may lack MediaRecorder. A test-only seed lets
+    // that engine exercise the unchanged review/editor and persistence flow;
+    // Chrome still records and validates real encoded synthetic audio.
+    builder.onLoad({filter: /workspace\.jsx$/}, async args => ({loader: 'jsx', resolveDir: join(root, 'frontend/src'),
+      contents: (await readFile(args.path, 'utf8')).replace(' function buildLayout() {',
+        ' window.seedFixtureAnalysis = value => {setAnalysis(value);setReview(startReview(value,room));};\n function buildLayout() {'),
+    }));
     builder.onResolve({filter: /^\.\/auth\.jsx$/}, () => ({path: 'isolated-auth', namespace: 'fixture'}));
     builder.onLoad({filter: /.*/, namespace: 'fixture'}, () => ({loader: 'jsx', resolveDir: join(root, 'frontend/src'), contents: `
       import React,{createContext,useContext,useState} from 'react';
@@ -85,7 +94,8 @@ const server = http.createServer(async (req, res) => {
       assert.deepEqual(metadata.photoSelection.itemIds, ['fixture-photo']);
       assert.ok(audio.size > 0 && /^audio\/(webm|mp4)/.test(audio.type));
       assert.ok(metadata.audio.durationMs >= 1000);
-      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs};
+      const decoded = await validateAudio({buffer: Buffer.from(await audio.arrayBuffer())});
+      lastAudio = {bytes: audio.size, mimeType: audio.type, durationMs: metadata.audio.durationMs, serverDurationMs: decoded.durationMs};
       const mode = req.headers['x-fixture-analysis-mode'];
       if (mode === 'unavailable') return send(res, 501, {error: {code: 'NOT_IMPLEMENTED', message: 'Later feature'}});
       const id = `analysis-${++serial}`; analyses.set(id, uid);
@@ -98,7 +108,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/projects') {
       if (req.method === 'GET') return send(res, 200, {projects: [...projects.values()].filter(value => value.uid === uid).map(({project: {id, name, updatedAt}}) => ({id, name, updatedAt}))});
-      const project = {...JSON.parse(await readBody(req)), id: `project-${++serial}`, updatedAt: new Date().toISOString()};
+      const project = {...validate(projectSchema, JSON.parse(await readBody(req))), id: `project-${++serial}`, updatedAt: new Date().toISOString()};
       assert.ok(!project.review || analyses.get(project.review.analysisId) === uid);
       writes++; projects.set(project.id, {uid, project}); return send(res, 201, {project});
     }
@@ -107,7 +117,7 @@ const server = http.createServer(async (req, res) => {
       if (entry?.uid !== uid) return missing(res);
       if (req.method === 'GET') return send(res, 200, {project: entry.project});
       if (req.method === 'DELETE') {writes++; projects.delete(id); res.writeHead(204); return res.end();}
-      const project = {...JSON.parse(await readBody(req)), id, updatedAt: new Date().toISOString()};
+      const project = {...validate(projectSchema, JSON.parse(await readBody(req))), id, updatedAt: new Date().toISOString()};
       writes++; projects.set(id, {uid, project}); return send(res, 200, {project});
     }
     return missing(res);
@@ -124,9 +134,10 @@ const productionServer = http.createServer(production.app), productionUrl = awai
 async function run(engine, browserType, options) {
   selections.clear(); projects.clear(); analyses.clear(); lastAudio = null; polls = 0; writes = 0;
   const browser = await browserType.launch(options);
+  let page;
+  const pageErrors = [];
   try {
-    const page = await browser.newPage({viewport: {width: 1280, height: 900}});
-    const pageErrors = [];
+    page = await browser.newPage({viewport: {width: 1280, height: 900}});
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.addInitScript(mp4Only => {
       // Use native MediaRecorder with a generated audio track; no OS mic or prerecorded file.
@@ -150,19 +161,25 @@ async function run(engine, browserType, options) {
       }});
     }, engine === 'webkit');
     const button = name => page.getByRole('button', {name, exact: true});
+    const valueEquals = async (locator, expected) => {
+      await page.waitForFunction(({element, expected}) => element.value === expected, {element: await locator.elementHandle(), expected});
+      assert.equal(await locator.inputValue(), expected);
+    };
     const shown = text => page.getByText(text, {exact: false}).first().waitFor();
     const missingText = async text => assert.equal(await page.getByText(text, {exact: false}).count(), 0, text);
     await page.goto(`${url}/app.html`);
     await shown('You haven’t saved any projects yet.');
+    const nativeRecording = await page.evaluate(() => !!(globalThis.isSecureContext && navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder));
     await button('Choose room photos').click(); await shown('1 room photo imported');
     assert.equal(selections.size, 1);
     assert.ok(await button('Analyze room').isDisabled());
+    const audio = page.locator('audio');
+    if (nativeRecording) {
     await button('Record voice brief').click(); await shown('Microphone access was denied');
     await page.evaluate(() => {window.fixtureMicDenied = false;});
     await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000}).catch(async error => {console.error(engine, await page.locator('.voice-brief').innerText()); throw error;});
     await page.getByLabel('Recording duration 0:01', {exact: true}).waitFor();
     await button('Stop recording').click(); await shown('Your voice brief is ready');
-    const audio = page.locator('audio');
     await audio.evaluate(async element => {element.muted = true; await element.play(); element.pause();});
     assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
     const firstClip = await audio.getAttribute('src');
@@ -182,6 +199,11 @@ async function run(engine, browserType, options) {
     await button('Cancel analysis').click(); assert.equal(polls, 0);
     await button('Analyze room').click(); await shown('Check what Roomwise picked up.');
     assert.equal(polls, 1);
+    } else {
+      const seeded = responseAnalysis('fixture-seeded-analysis'); analyses.set(seeded.id, 'alpha');
+      await page.evaluate(value => window.seedFixtureAnalysis(value), seeded);
+      await shown('Check what Roomwise picked up.');
+    }
     await shown('The doorway is partially hidden.');
     await page.getByLabel('Furniture 1', {exact: true}).fill('Standing desk');
     await page.getByLabel('Furniture 1 width (m)', {exact: true}).fill('1.6');
@@ -208,8 +230,8 @@ async function run(engine, browserType, options) {
     const doorway = canvas.getByLabel('Confirmed doorway clearance').locator('rect');
     assert.equal(await doorway.getAttribute('x'), '560');
     assert.equal(await doorway.getAttribute('y'), '360');
-    assert.equal(await page.getByLabel('Width (m)', {exact: true}).inputValue(), '1.6');
-    assert.equal(await page.getByLabel('Depth (m)', {exact: true}).inputValue(), '0.7');
+    await valueEquals(page.getByLabel('Width (m)', {exact: true}), '1.6');
+    await valueEquals(page.getByLabel('Depth (m)', {exact: true}), '0.7');
     const desk = canvas.locator('[data-item="fixture-desk"]');
     assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
     await button('Move right').click();
@@ -221,9 +243,13 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Width (m)', {exact: true}).fill('1.8');
     assert.equal(Number(await desk.locator('rect').first().getAttribute('width')), 180);
     // Real pointer dragging stays within room bounds and leaves the baseline intact.
-    const box = await desk.boundingBox();
+    await desk.scrollIntoViewIfNeeded();
+    const dragTarget = desk.locator('rect').first();
+    await dragTarget.hover();
+    const box = await dragTarget.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 - 30, box.y + box.height / 2 + 30, {steps: 4}); await page.mouse.up();
+    await page.waitForFunction(() => Number(document.querySelector('[data-item="fixture-desk"]').dataset.x) !== 4);
     assert.notEqual(Number(await desk.getAttribute('data-x')), 4);
     const editedX = await desk.getAttribute('data-x');
     await page.getByLabel('Furniture 1', {exact: true}).fill('Updated desk');
@@ -237,13 +263,15 @@ async function run(engine, browserType, options) {
     assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
     await button('Reset layout').click();
     await page.getByLabel('Room width (m)', {exact: true}).fill('7');
-    assert.equal(await page.getByLabel('Confirmed room width (m)', {exact: true}).inputValue(), '7');
+    await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '7');
     assert.equal(await page.getByLabel('I checked the room dimensions.').isChecked(), false);
     assert.ok(await button('Update editable layout').isDisabled());
     await button('Starting estimate').click();
-    assert.equal(await page.getByLabel('Room width (m)', {exact: true}).inputValue(), '6');
+    await valueEquals(page.getByLabel('Room width (m)', {exact: true}), '6');
     await button('Your layout').click();
+    await valueEquals(page.getByLabel('Room width (m)', {exact: true}), '7');
     await page.getByLabel('Room width (m)', {exact: true}).fill('6');
+    await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '6');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.locator('#room-canvas-section').screenshot({path: join(output, `${engine}-photo-layout-fixture.png`)});
     await button('Save project').click(); await shown('Saved Fixture living room.');
@@ -269,7 +297,7 @@ async function run(engine, browserType, options) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
     await page.reload(); await button('Open Fixture living room').click(); await shown('Opened Fixture living room.');
-    assert.equal(await page.getByLabel('Furniture 1', {exact: true}).inputValue(), 'Updated desk');
+    await valueEquals(page.getByLabel('Furniture 1', {exact: true}), 'Updated desk');
     assert.equal(await page.locator('[data-item]').count(), 2);
     assert.equal(await page.locator('.sample-source').count(), 0);
     await page.getByLabel('Project name').fill('Renamed room');
@@ -277,7 +305,7 @@ async function run(engine, browserType, options) {
     assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
     assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
     await page.evaluate(() => {window.fixtureMicDenied = false;});
-    await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000}).catch(async error => {console.error(engine, await page.locator('.voice-brief').innerText()); throw error;});
+    if (nativeRecording) {await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000});}
     await button('Sign out').click(); await shown('signed out');
     assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
     await missingText('Check what Roomwise picked up.'); assert.equal(await audio.count(), 0);
@@ -294,7 +322,11 @@ async function run(engine, browserType, options) {
     assert.equal(await button('Record voice brief').count(), 0);
     assert.equal(await page.locator('.project-history').count(), 0);
     assert.deepEqual(pageErrors, []);
-    return {engine, version: browser.version(), syntheticAudio: lastAudio, checks: ['permission denial/retry', 'native recording, playback and removal', '501 and malformed responses', 'cancel and poll', 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+  } catch (error) {
+    console.error('Fixture page errors:', JSON.stringify(pageErrors));
+    if (page) await page.screenshot({path: join(output, `${engine}-failure.png`), fullPage: true}).catch(() => {});
+    throw error;
   } finally {await browser.close();}
 }
 try {

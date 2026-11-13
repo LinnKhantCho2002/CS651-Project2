@@ -1,3 +1,4 @@
+import {track} from './telemetry.js';
 import {apiRequest} from './auth.jsx';
 import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
 
@@ -100,6 +101,7 @@ export function createWorkspaceApi(request = apiRequest) {
       if (!photos?.sessionId || !photos.items?.length || !recording?.blob?.size) throw new Error('Choose room photos and record a fresh voice brief first.');
       if (recording.durationMs < mediaLimits.minDurationMs || recording.durationMs > mediaLimits.maxDurationMs || recording.blob.size > mediaLimits.maxAudioBytes) throw new Error('Record a brief between 1 second and 2 minutes, under 10 MB.');
       // Bound the whole request/poll sequence, including a server that never responds.
+      track('analysis_started');
       const controller = new AbortController();
       const abort = () => controller.abort();
       signal?.addEventListener('abort', abort, {once: true});
@@ -129,6 +131,7 @@ export function createWorkspaceApi(request = apiRequest) {
           body = await call(`/api/analyses/${segment(id)}`, {signal: controller.signal});
         }
       } catch (error) {
+        if (error.name !== 'AbortError') track('analysis_failed');
         if (timedOut) throw new Error('Analysis took too long. Your inputs are still here; try again.');
         throw error;
       } finally {clearTimeout(timer); signal?.removeEventListener('abort', abort);}
@@ -144,6 +147,7 @@ export function createWorkspaceApi(request = apiRequest) {
       return result;
     },
     async save(id, body, signal) {
+      track('project_save_started');
       const result = await call(id ? `/api/projects/${segment(id)}` : '/api/projects', json(id ? 'PATCH' : 'POST', body, signal));
       const project = readProject(result?.project);
       if (id && project.id !== id) throw invalid();

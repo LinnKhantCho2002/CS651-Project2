@@ -5,16 +5,29 @@ const text = (max = 1000) => z.string().max(max);
 export const identifier = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const sourceId = z.string().min(1).max(512);
 const lines = z.array(text()).max(30);
-export const inventorySchema = z.array(z.strictObject({id: identifier, name: text(120), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text()})).max(100);
+const placement = z.strictObject({x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), depth: z.number().positive().max(1), angle: z.union([z.literal(0), z.literal(90)])})
+  .refine(value => value.x + value.width <= 1.000001 && value.y + value.depth <= 1.000001);
+const observedItem = z.strictObject({id: identifier, name: text(120), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
+// Model observations and user measurements have distinct validation boundaries.
+export const inventorySchema = z.array(observedItem).max(100);
+const reviewedInventory = z.array(observedItem.extend({dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})).max(100);
 export const photoSchema = z.strictObject({furniture: inventorySchema, uncertainties: lines});
 export const audioSchema = z.strictObject({transcript: text(12000), goals: lines, retain: lines, changes: lines, priorities: lines, measurements: lines});
 const dimension = z.number().min(.2).max(20);
 const distance = z.number().min(0).max(20);
 const geometry = z.strictObject({width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
+const room = z.strictObject({width: dimension, depth: dimension});
+const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]), color: z.string().regex(/^#[0-9a-f]{6}$/i)})).min(1).max(100);
+const layout = z.strictObject({source: z.literal('photo-estimate'), analysisId: identifier,
+  door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20)}),
+  startingRoom: room, startingItems: layoutItems, photoPlacementCount: z.number().int().min(0).max(100), estimatedSizeCount: z.number().int().min(0).max(100),
+  // Recomputed by the browser on load, not used for authorization or provenance.
+  reviewSignature: text(120000).optional(),
+});
 export const projectSchema = z.strictObject({
-  name: z.string().trim().min(1).max(80), room: z.strictObject({width: dimension, depth: dimension}),
-  items: z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]), color: z.string().regex(/^#[0-9a-f]{6}$/i)})).min(1).max(100),
-  review: z.strictObject({analysisId: identifier, inventory: inventorySchema, audio: audioSchema, geometry}).nullable(),
+  name: z.string().trim().min(1).max(80), room, items: layoutItems,
+  review: z.strictObject({analysisId: identifier, inventory: reviewedInventory, audio: audioSchema, geometry}).nullable(),
+  layout: layout.optional(),
 }).superRefine((value, ctx) => {
   if (value.review) {
     const {geometry, audio, inventory} = value.review, door = geometry.door;
@@ -22,6 +35,15 @@ export const projectSchema = z.strictObject({
   }
   for (const items of [value.items, value.review?.inventory || []]) {
     if (new Set(items.map(item => item.id)).size !== items.length) ctx.addIssue({code: 'custom', message: 'Duplicate identifiers'});
+  }
+  if (value.layout) {
+    const {layout, review, items} = value, door = layout.door;
+    const sameIds = (left, right) => left.length === right.length && new Set(left.map(item => item.id)).size === left.length && left.every(item => right.some(other => other.id === item.id));
+    if (!review || layout.analysisId !== review.analysisId || !sameIds(layout.startingItems, items) || !sameIds(review.inventory, items) ||
+        layout.startingRoom.width !== review.geometry.width || layout.startingRoom.depth !== review.geometry.depth ||
+        ['x', 'y', 'width', 'depth'].some(key => layout.door[key] !== review.geometry.door[key]) ||
+        layout.photoPlacementCount > items.length || layout.estimatedSizeCount > items.length ||
+        door.x + door.width > layout.startingRoom.width + 1e-9 || door.y + door.depth > layout.startingRoom.depth + 1e-9) ctx.addIssue({code: 'custom', message: 'Layout provenance and geometry must match the reviewed inventory'});
   }
 });
 export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512), itemIds: z.array(sourceId).min(1).max(12)}), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)})}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length);
