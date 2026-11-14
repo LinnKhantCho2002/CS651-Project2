@@ -222,6 +222,8 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Door area depth (m)', {exact: true}).fill('0.8');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
+    await button('Save project').click(); await shown('Build your editable layout before saving this project.');
+    assert.equal(writes, 0, 'a new analyzed draft still needs its first layout build');
     await button('Build editable layout').click(); await shown('Your room, ready to rearrange.');
     const canvas = page.getByRole('group', {name: 'Editable top-down room plan', exact: true});
     assert.equal(await canvas.locator('[data-item]').count(), 2);
@@ -315,6 +317,59 @@ async function run(engine, browserType, options) {
     await button('Cancel').click(); assert.equal(projects.size, 1);
     await button('Delete Renamed room').click(); await button('Delete project permanently').click();
     await shown('Deleted Renamed room.'); assert.equal(projects.size, 0);
+    // Projects saved before photo-layout metadata existed must keep their actual
+    // arrangement through rename, editing, reload and tab preview round trips.
+    await page.setViewportSize({width: 1280, height: 900});
+    const oldAnalysis = responseAnalysis('legacy-analysis');
+    const legacyProject = {id: 'legacy-project', name: 'Existing room', room: {width: 7, depth: 5},
+      items: [{id: 'fixture-desk', name: 'My desk', x: 1.23, y: 2.1, width: 1.6, depth: .7, angle: 90, color: '#7b9277'},
+        {id: 'fixture-sofa', name: 'My sofa', x: 3.5, y: 1.5, width: 2, depth: .9, angle: 0, color: '#cfac89'}],
+      review: {analysisId: oldAnalysis.id, inventory: oldAnalysis.photo.furniture.map(({placement, ...item}) => item), audio: oldAnalysis.audio,
+        geometry: {width: 7, depth: 5, confirmed: true, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: true}}},
+      updatedAt: new Date().toISOString()};
+    projects.set(legacyProject.id, {uid: 'alpha', project: structuredClone(legacyProject)});
+    await page.reload(); await button('Open Existing room').click(); await shown('Opened Existing room.');
+    const saveExisting = async () => {
+      await button('Update project').click();
+      await page.waitForFunction(() => {
+        const section = document.querySelector('.project-history');
+        return section.querySelector('[role="alert"]') || section.textContent.includes('Saved Legacy renamed room.');
+      });
+      assert.equal(await page.locator('.project-history [role="alert"]').count(), 0, 'an existing project must save without rebuilding');
+      await shown('Saved Legacy renamed room.');
+      return projects.get('legacy-project').project;
+    };
+    await page.getByLabel('Project name').fill('Legacy renamed room');
+    let legacySaved = await saveExisting();
+    assert.deepEqual(legacySaved.items, legacyProject.items); assert.deepEqual(legacySaved.room, legacyProject.room);
+    assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
+    await button('Move right').click(); await button('Rotate 90°').click();
+    await page.getByLabel('Width (m)', {exact: true}).fill('1.75');
+    legacySaved = await saveExisting();
+    const legacyEdits = [{...legacyProject.items[0], x: 1.33, width: 1.75, angle: 0}, legacyProject.items[1]];
+    assert.deepEqual(legacySaved.items, legacyEdits); assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
+    await page.reload(); await button('Open Legacy renamed room').click(); await shown('Opened Legacy renamed room.');
+    await valueEquals(page.getByLabel('Width (m)', {exact: true}), '1.75');
+    assert.equal(Number(await page.locator('[data-item="fixture-desk"]').getAttribute('data-x')), 1.33);
+    await button('Save layout').click(); await page.getByRole('link', {name: 'My saved layout (1)', exact: true}).click();
+    await button('Continue editing').click(); await shown('Loaded your saved layout.');
+    assert.deepEqual((await saveExisting()).items, legacyEdits);
+    page.once('dialog', dialog => dialog.dismiss()); await button('Rebuild starting layout').click();
+    assert.deepEqual((await saveExisting()).items, legacyEdits);
+    assert.equal(Object.hasOwn(projects.get('legacy-project').project, 'layout'), false);
+    page.once('dialog', dialog => dialog.accept()); await button('Rebuild starting layout').click();
+    await shown('Your room, ready to rearrange.');
+    legacySaved = await saveExisting();
+    assert.equal(legacySaved.layout.source, 'photo-estimate');
+    assert.deepEqual(legacySaved.layout.startingItems, legacySaved.items);
+    await button('New project').click(); await shown('Started a new room draft.');
+    await page.evaluate(value => window.seedFixtureAnalysis(value), responseAnalysis('fresh-after-legacy'));
+    await page.getByLabel('Project name').fill('Fresh draft');
+    await page.getByLabel('I checked the room dimensions.').check();
+    await page.getByLabel('I checked the doorway clearance.').check();
+    const beforeFreshSave = writes;
+    await button('Save project').click(); await shown('Build your editable layout before saving this project.');
+    assert.equal(writes, beforeFreshSave, 'the legacy exception must clear when starting a new project');
     const response = await page.goto(`${productionUrl}/app.html`); await shown('The everyday living room.');
     assert.match(response.headers()['content-security-policy'], /media-src 'self' blob:/);
     await button('Try a clearer doorway').click(); await button('Save layout').click();
@@ -322,7 +377,7 @@ async function run(engine, browserType, options) {
     assert.equal(await button('Record voice brief').count(), 0);
     assert.equal(await page.locator('.project-history').count(), 0);
     assert.deepEqual(pageErrors, []);
-    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'legacy project rename/edit/reload without rebuilding and explicit conversion', 'fresh-draft build requirement after legacy reset', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
   } catch (error) {
     console.error('Fixture page errors:', JSON.stringify(pageErrors));
     if (page) await page.screenshot({path: join(output, `${engine}-failure.png`), fullPage: true}).catch(() => {});

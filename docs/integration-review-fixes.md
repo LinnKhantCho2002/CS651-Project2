@@ -15,7 +15,7 @@ The editable photo-layout feature now extends the main implementation instead of
 ## Validation
 
 - `npm ci`: passed using the restored lockfile.
-- `npm run check`: production build passed; 26 backend tests and 10 layout tests passed.
+- `npm run check`: production build passed; 27 backend tests and 10 layout tests passed.
 - Chrome 157: full isolated browser flow passed, including native synthetic WebM recording/playback validated by server-side ffprobe, photo analysis response handling, dragging/resizing/rotation, baseline comparison, stale-review protection, project create/reload/open/update/delete, and account clearing.
 - WebKit 26.5: the review/editor/project flow passed with no page errors. This Windows WebKit runtime lacks MediaRecorder; native recording is explicitly skipped and a fixture analysis is seeded only in the test bundle. This is not a claim of Safari microphone acceptance.
 - Added integration tests exercise the real ProjectStore with a fake Firestore transport, including analysis transfer, layout round trips, cross-account rejection, and deletion. Existing backend tests continue covering routes, media validation, model boundaries, and telemetry.
@@ -29,3 +29,5 @@ Users review the photo inventory, enter/confirm room and doorway measurements, t
 See [photo-layout.md](photo-layout.md) for the data contract and local workflow.
 
 Local audio-reader follow-up: an optional `FFPROBE_PATH` selects the server's executable when a Windows terminal has stale PATH settings. Missing/inaccessible tools now produce a server configuration error instead of blaming a valid recording. The doctor command checks availability; tests cover the explicit path, pipe restrictions and failure distinction. Docker keeps using its existing FFmpeg installation, and bytes/timing/codec validation remains intact.
+
+Saved-project compatibility: account projects with reviewed analysis and no photo-layout metadata can keep saving their existing canvas. Browser tests cover rename, position/rotation/size edits, reload, tab previews, canceled rebuilds and explicit conversion. The original build requirement remains for new analyzed drafts, and starting a new project clears the compatibility state. ProjectStore regression coverage verifies updates preserve arrangements, omit synthetic metadata and retain immutable analysis ownership.

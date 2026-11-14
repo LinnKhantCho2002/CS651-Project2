@@ -15,6 +15,8 @@ The existing room canvas now accepts the user's reviewed furniture inventory. Ne
 
 Changing the reviewed inventory or geometry does not silently replace existing canvas edits. A stale-review notice appears, and updating/rebuilding the canvas requires explicit confirmation. Changing room dimensions in the editor updates the review and invalidates its confirmation. Reconfirm before rebuilding. Changing canvas furniture sizes/positions affects the editable items; the starting inventory/analysis remains a separate provenance snapshot.
 
+Previously saved account projects with reviewed analysis but no `layout` metadata retain their existing canvas. They can be renamed, edited and saved without rebuilding or adding synthetic layout metadata. Rebuilding requires explicit confirmation and opts the project into the photo-estimate metadata workflow. Starting a new draft clears this compatibility behavior; new analyzed drafts still require their first layout build.
+
 ## Estimate boundary
 
 This is a provisional rectangular 2D model, not a measured floor-plan reconstruction. Gemini is instructed to merge photo viewpoints into one top-down frame, represent ambiguous placement as null, and describe uncertainties. The model estimates the arrangement visible in the photos rather than implementing requested rearrangements from the voice brief. The later ADK planning workflow remains separate.

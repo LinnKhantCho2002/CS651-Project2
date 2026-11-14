@@ -92,3 +92,22 @@ test('real project store preserves layout across reopen/update and deletes owned
   assert.equal([...db.rows.keys()].some(key => key.startsWith(`users/alice/projects/${created.id}`)), false);
   assert.equal((await store.get('bob', bob.id)).id, bob.id);
 });
+
+test('older reviewed projects save renamed and rearranged items without inventing layout metadata', async () => {
+  const db = database(), store = new ProjectStore(readConfig({FIRESTORE_ENABLED: 'true'}), {db});
+  const oldPhoto = structuredClone(photo); delete oldPhoto.furniture[0].placement;
+  await store.saveAnalysis('alice', {id: 'old-analysis', status: 'completed', photo: oldPhoto, audio, model: 'team-model'});
+  const body = draft(); delete body.layout;
+  body.review.analysisId = 'old-analysis';
+  for (const item of body.review.inventory) {delete item.placement; delete item.dimensions;}
+  body.items[0] = {...body.items[0], x: 1.23, y: 2.1, angle: 90};
+  const existing = await store.save('alice', null, validate(projectSchema, body));
+  const renamed = await store.save('alice', existing.id, validate(projectSchema, {...body, name: 'Renamed old room'}));
+  assert.deepEqual(renamed.items, body.items); assert.equal(Object.hasOwn(renamed, 'layout'), false);
+  body.items[0] = {...body.items[0], x: 1.33, width: 1.75, angle: 0};
+  await store.save('alice', existing.id, validate(projectSchema, {...body, name: renamed.name}));
+  const reopened = await store.get('alice', existing.id);
+  assert.deepEqual(reopened.items, body.items); assert.equal(Object.hasOwn(reopened, 'layout'), false);
+  assert.deepEqual(db.rows.get(`users/alice/projects/${existing.id}/analyses/old-analysis`).photo, oldPhoto);
+  await assert.rejects(store.save('bob', existing.id, validate(projectSchema, body)), {code: 'PROJECT_NOT_FOUND'});
+});
