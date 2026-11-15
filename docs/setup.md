@@ -93,3 +93,11 @@ See [current validation and open gates](sprint-2.md) and [API](api.md). Missing 
 ## Tested localhost analysis workflow
 
 [November 5 local verification](local-verification.md) records the joined Express → Gemini photo/audio → Firestore analysis/review/project workflow for WebM and MP4, including account isolation and cleanup. The shared `.env` does not contain user ADC: each developer must authenticate their own permitted account. A working gcloud CLI login alone does not establish working Application Default Credentials.
+
+## Photo-layout integration
+
+Use the shared main environment: `FIRESTORE_ENABLED=true`, `GEMINI_ENABLED=true`, Vertex project/location/model and Application Default Credentials. No Gemini API key is required by this implementation. Analyze again to obtain placement estimates, review room/door measurements, and select Build editable layout. Save project uses the existing Firestore backend. See [photo-layout details](photo-layout.md).
+
+`npm run check` includes the original backend tests and the layout geometry/parser tests. FFmpeg and ffprobe must be installed on PATH for encoded-audio tests. The Dockerfile retains its FFmpeg installation. Browser tests use Playwright and installed engines; native audio is validated in Chrome. Windows WebKit builds without MediaRecorder receive a test-only seeded analysis for layout/project coverage and explicitly report native-audio checks as skipped.
+
+If Windows/VS Code still has an older PATH after installing FFmpeg, set `FFPROBE_PATH` in your private `.env` to the absolute `ffprobe.exe` path, then stop and restart `npm run dev`. Use forward slashes in the Windows path. This optional local override does not change Vertex, Firestore or Analytics configuration. Docker normally leaves it unset and uses its installed `ffprobe` on PATH. `npm run doctor` checks whether the selected executable runs. An unavailable reader returns `503 AUDIO_PROCESSOR_UNAVAILABLE`; unreadable media still returns `415 INVALID_AUDIO` and all audio validation remains enforced.
