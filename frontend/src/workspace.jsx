@@ -85,7 +85,25 @@ function Workspace(){
  function update(id,patch){setItems(old=>old.map(i=>i.id===id?clamp({...i,...patch},room):i));setNotice('');markDirty()}
  function resize(patch){const next={...room,...patch};setRoom(next);setItems(old=>old.map(i=>clamp(i,next)));if(!layoutContext){setOriginalRoom(next);setOriginal(old=>old.map(i=>clamp(i,next)))}else{setReview(previous=>previous?{...previous,geometry:{...previous.geometry,...next,confirmed:false}}:previous)}setNotice('Room dimensions updated. Check doorway clearance and furniture sizes.');markDirty()}
  function calibrate(width){const sofa=items.find(i=>i.id==='sofa');if(!sofa)return;const ratio=width/sofa.width;const scale=list=>list.map(i=>({...i,x:round(i.x*ratio),y:round(i.y*ratio),width:round(i.width*ratio),depth:round(i.depth*ratio)}));setRoom(r=>({width:round(r.width*ratio),depth:round(r.depth*ratio)}));setOriginalRoom(r=>({width:round(r.width*ratio),depth:round(r.depth*ratio)}));setItems(scale);setOriginal(scale);setNotice('Floor plan rescaled using your sofa measurement.');markDirty()}
- function reset(){setRoom({...originalRoom});setItems(clone(original));setMode('edit');setNotice('Restored the starting layout.');markDirty()}
+ function reset(){
+   setRoom({...originalRoom});
+   setItems(clone(original));
+   if (layoutContext) {
+     setReview(previous => previous ? {
+       ...previous,
+       geometry: {
+         ...previous.geometry,
+         width: originalRoom.width,
+         depth: originalRoom.depth,
+         confirmed: true,
+         door: {...previous.geometry.door, ...layoutContext.door, confirmed: true},
+       },
+     } : previous);
+   }
+   setMode('edit');
+   setNotice('Restored the starting layout.');
+   markDirty();
+ }
  function suggest(){setMode('edit');setItems(old=>old.map(i=>i.id==='side'?clamp({...i,x:1.12*room.width/4.8,y:.62*room.depth/4},room):i));setSelected('side');setNotice('Moved the side table out of the door area. Keep adjusting the layout to suit you.');markDirty()}
 
  // Keep a failed request recoverable and discard responses from a canceled workspace.
