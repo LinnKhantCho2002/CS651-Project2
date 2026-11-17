@@ -88,20 +88,22 @@ function Workspace(){
  function reset(){
    setRoom({...originalRoom});
    setItems(clone(original));
+   const sameDoor = review && layoutContext && ['x', 'y', 'width', 'depth'].every(key => review.geometry.door[key] === layoutContext.door[key]) && review.geometry.door.confirmed;
+   const keptDoorwayEdit = !!(review && layoutContext && !sameDoor);
    if (layoutContext) {
-     setReview(previous => previous ? {
-       ...previous,
-       geometry: {
-         ...previous.geometry,
-         width: originalRoom.width,
-         depth: originalRoom.depth,
-         confirmed: true,
-         door: {...previous.geometry.door, ...layoutContext.door, confirmed: true},
-       },
-     } : previous);
+     setReview(previous => {
+       if (!previous) return previous;
+       // A doorway edit is a reviewed measurement, not canvas state. Keep a
+       // pending edit visible instead of silently replacing it with the
+       // starting estimate; the unchecked state makes it explicit that it
+       // must be confirmed again before saving or rebuilding.
+       const currentDoorMatchesStart = ['x', 'y', 'width', 'depth'].every(key => previous.geometry.door[key] === layoutContext.door[key]) && previous.geometry.door.confirmed;
+       return {...previous, geometry: {...previous.geometry, width: originalRoom.width, depth: originalRoom.depth, confirmed: true,
+         door: currentDoorMatchesStart ? {...layoutContext.door, confirmed: true} : {...previous.geometry.door, confirmed: false}}};
+     });
    }
    setMode('edit');
-   setNotice('Restored the starting layout.');
+   setNotice(keptDoorwayEdit ? 'Restored the starting layout. Pending doorway edits were kept for review.' : 'Restored the starting layout.');
    markDirty();
  }
  function suggest(){setMode('edit');setItems(old=>old.map(i=>i.id==='side'?clamp({...i,x:1.12*room.width/4.8,y:.62*room.depth/4},room):i));setSelected('side');setNotice('Moved the side table out of the door area. Keep adjusting the layout to suit you.');markDirty()}
