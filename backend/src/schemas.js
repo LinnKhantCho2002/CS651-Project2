@@ -28,7 +28,9 @@ export const projectSchema = z.strictObject({
   name: z.string().trim().min(1).max(80), room, items: layoutItems,
   review: z.strictObject({analysisId: identifier, inventory: reviewedInventory, audio: audioSchema, geometry}).nullable(),
   layout: layout.optional(),
+  recommendationId: identifier.optional(),
 }).superRefine((value, ctx) => {
+  if (value.recommendationId && !value.review) ctx.addIssue({code: 'custom', message: 'A suggestion must reference its reviewed analysis'});
   if (value.review) {
     const {geometry, audio, inventory} = value.review, door = geometry.door;
     if (!geometry.confirmed || !door.confirmed || door.x + door.width > geometry.width + 1e-9 || door.y + door.depth > geometry.depth + 1e-9 || !audio.goals.some(goal => goal.trim()) || inventory.some(item => !item.name.trim())) ctx.addIssue({code: 'custom', message: 'Review and confirm room information before saving'});
@@ -46,6 +48,12 @@ export const projectSchema = z.strictObject({
         door.x + door.width > layout.startingRoom.width + 1e-9 || door.y + door.depth > layout.startingRoom.depth + 1e-9) ctx.addIssue({code: 'custom', message: 'Layout provenance and geometry must match the reviewed inventory'});
   }
 });
+export const recommendationSchema = z.strictObject({id: identifier, room, items: layoutItems,
+  summary: z.string().min(1).max(1000), goals: lines,
+  changes: z.array(z.strictObject({itemId: identifier, reason: text(600)})).max(100),
+  steps: lines, tradeoffs: lines, unmetGoals: lines, cautions: lines,
+  model: text(120), createdAt: z.iso.datetime()});
+export const planVersionSaveSchema = z.strictObject({requestId: identifier, label: z.string().trim().max(80).default(''), project: projectSchema});
 export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512), itemIds: z.array(sourceId).min(1).max(12)}), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)})}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length);
 export function validate(schema, value) {
   const result = schema.safeParse(value);

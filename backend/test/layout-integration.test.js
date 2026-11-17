@@ -49,29 +49,8 @@ test('project DTO accepts current edits, starting estimate and measurements, and
   }
 });
 
-// Fake only Firestore transport; exercise the actual ProjectStore transactions,
-// owner-scoped paths, analysis transfer and recursive-deletion implementation.
-function database() {
-  const rows = new Map();
-  const encode = value => value instanceof Date ? {toMillis: () => value.getTime()} : Array.isArray(value) ? value.map(encode) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encode(v)])) : value;
-  const snapshot = ref => ({id: ref.id, exists: rows.has(ref.path), data: () => rows.get(ref.path)});
-  const doc = path => ({path, id: path.split('/').at(-1), collection: name => collection(`${path}/${name}`),
-    get: async () => snapshot(doc(path)), create: async value => {assert.equal(rows.has(path), false); rows.set(path, encode(value));},
-    delete: async () => {rows.delete(path);}});
-  const collection = path => ({path, doc: id => doc(`${path}/${id}`), orderBy: () => ({limit: max => ({get: async () => ({docs: [...rows.keys()]
-    .filter(key => key.startsWith(path + '/') && key.split('/').length === path.split('/').length + 1)
-    .sort((a, b) => String(rows.get(b).updatedAt).localeCompare(String(rows.get(a).updatedAt))).slice(0, max).map(key => snapshot(doc(key)))})})})});
-  return {rows, collection,
-    runTransaction: async action => {
-      const changes = [];
-      await action({get: async ref => snapshot(ref), set: (ref, value) => changes.push(() => rows.set(ref.path, encode(value))),
-        create: (ref, value) => changes.push(() => {assert.equal(rows.has(ref.path), false); rows.set(ref.path, encode(value));}),
-        update: (ref, value) => changes.push(() => rows.set(ref.path, {...rows.get(ref.path), ...encode(value)})), delete: ref => changes.push(() => rows.delete(ref.path))});
-      changes.forEach(apply => apply());
-    },
-    recursiveDelete: async ref => {for (const key of [...rows.keys()]) if (key.startsWith(ref.path + '/')) rows.delete(key);},
-  };
-}
+import {database} from './helpers/firestore.js';
+
 test('real project store preserves layout across reopen/update and deletes owned analysis without crossing users', async () => {
   const db = database(), config = readConfig({FIRESTORE_ENABLED: 'true'}), store = new ProjectStore(config, {db});
   await store.saveAnalysis('alice', {id: 'analysis-one', status: 'completed', photo, audio, model: 'team-model', createdAt: new Date().toISOString()});
@@ -110,4 +89,21 @@ test('older reviewed projects save renamed and rearranged items without inventin
   assert.deepEqual(reopened.items, body.items); assert.equal(Object.hasOwn(reopened, 'layout'), false);
   assert.deepEqual(db.rows.get(`users/alice/projects/${existing.id}/analyses/old-analysis`).photo, oldPhoto);
   await assert.rejects(store.save('bob', existing.id, validate(projectSchema, body)), {code: 'PROJECT_NOT_FOUND'});
+});
+
+test('planning source checks support owned staged and saved analyses, with persisted per-owner and global usage caps', async () => {
+  const db = database(), store = new ProjectStore(readConfig({FIRESTORE_ENABLED: 'true', PLANNING_DAILY_LIMIT: '5'}), {db});
+  await store.saveAnalysis('alice', {id: 'analysis-one', photo, audio});
+  await store.assertPlanningSource('alice', 'analysis-one');
+  await assert.rejects(store.assertPlanningSource('bob', 'analysis-one'), {code: 'ANALYSIS_NOT_FOUND'});
+  const saved = await store.save('alice', null, validate(projectSchema, draft()));
+  await store.assertPlanningSource('alice', 'analysis-one', saved.id);
+  await assert.rejects(store.assertPlanningSource('alice', 'analysis-one'), {code: 'ANALYSIS_NOT_FOUND'});
+  await assert.rejects(store.assertPlanningSource('bob', 'analysis-one', saved.id), {code: 'PROJECT_NOT_FOUND'});
+  for (let i = 0; i < 3; i++) await store.reservePlan('alice');
+  await assert.rejects(store.reservePlan('alice'), {code: 'PLANNING_DAILY_LIMIT'});
+  await store.reservePlan('bob'); await store.reservePlan('charlie');
+  await assert.rejects(store.reservePlan('another-owner'), {code: 'PLANNING_DAILY_LIMIT'});
+  const quota = [...db.rows].find(([key]) => key.startsWith('planUsage/'))[1];
+  assert.equal(quota.count, 5); assert.equal(Object.hasOwn(quota.users, 'alice'), false);
 });

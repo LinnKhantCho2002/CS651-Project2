@@ -1,7 +1,7 @@
 // Keep identity/media out of analytics and respect browser privacy signals.
 let measurementId = '', context, ready, reporter;
 const reportedErrors = new WeakSet();
-const allowed = new Set(['workspace_signed_in', 'voice_recorded', 'photos_selected', 'analysis_started', 'analysis_failed', 'project_save_started']);
+const allowed = new Set(['workspace_signed_in', 'voice_recorded', 'photos_selected', 'analysis_started', 'analysis_failed', 'project_save_started', 'plan_requested', 'plan_failed', 'plan_applied', 'plan_version_save_started', 'plan_version_opened']);
 export function initializeAnalytics(config) {
   if (ready || !/^G-[A-Z0-9]+$/.test(config?.analyticsMeasurementId || '') || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
   measurementId = config.analyticsMeasurementId;

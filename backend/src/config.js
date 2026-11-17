@@ -21,6 +21,7 @@ export function readConfig(env = process.env) {
     databaseEnabled: env.FIRESTORE_ENABLED === 'true',
     model: {enabled: env.GEMINI_ENABLED === 'true', project: env.GOOGLE_CLOUD_PROJECT || firebase.projectId, location: env.GOOGLE_CLOUD_LOCATION || 'global', name: env.GEMINI_MODEL || 'gemini-3.8-flash'},
     analysisDailyLimit: Math.min(20, Math.max(1, Number(env.ANALYSIS_DAILY_LIMIT) || 20)),
+    planning: {enabled: env.PLANNING_ENABLED === 'true', dailyLimit: Math.min(10, Math.max(1, Number(env.PLANNING_DAILY_LIMIT) || 5))},
     ga4: {measurementId: /^G-[A-Z0-9]+$/.test(env.GA4_MEASUREMENT_ID || '') ? env.GA4_MEASUREMENT_ID : '', apiSecret: env.GA4_API_SECRET || ''},
     port: Number(env.PORT || 8080), origin: origin.origin, secureCookies: origin.protocol === 'https:', firebase, photos, googleSignIn,
     signInConfigured: Boolean(googleSignIn.clientId && googleSignIn.clientSecret),

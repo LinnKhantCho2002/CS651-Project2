@@ -78,7 +78,7 @@ const bundle = await build({entryPoints: [fileURLToPath(new URL('../src/workspac
     builder.onResolve({filter: /^\.\/auth\.jsx$/}, () => ({path: 'auth', namespace: 'fixture'}));
     builder.onLoad({filter: /.*/, namespace: 'fixture'}, () => ({contents: 'export async function apiRequest(){throw new Error("No transport in parser tests")}', loader: 'js'}));
   }}]});
-const {readProject, readAnalysis} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+const {readProject, readAnalysis, readSuggestion, readPlanVersion, createWorkspaceApi} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 test('API parsing preserves placements, measured sizes, starting layout, and doorway through project round trip', () => {
   const source = review([entry({dimensions: {width: 2, depth: .7, confirmed: true}})]);
   const result = buildRoomLayout(source), project = readProject({id: 'p', name: 'My room', ...result, review: source});
@@ -94,4 +94,51 @@ test('API boundary rejects corrupt placement and mismatched starting inventory',
   assert.throws(() => readAnalysis({id: 'a', status: 'completed', photo: {furniture: [entry({placement: {...entry().placement, x: .99}})], uncertainties: []}, audio: source.audio}));
   const project = {id: 'p', name: 'Room', ...result, review: source}; project.layout.startingItems[0].id = 'wrong-id';
   assert.throws(() => readProject(project));
+});
+
+test('suggestions preserve the original snapshot and immutable furniture attributes across the API boundary', () => {
+  const source = review(), draft = {...buildRoomLayout(source), review: source};
+  const plan = {id: 'plan', room: draft.room, items: [{...draft.items[0], x: 1, y: .5, angle: 0}],
+    summary: 'Another arrangement', steps: [], goals: ['Work'], tradeoffs: [], unmetGoals: [], cautions: [], changes: [{itemId: 'desk', reason: 'More space.'}]};
+  const result = readSuggestion(plan, draft);
+  assert.equal(result.items[0].x, 1); assert.equal(result.beforeItems[0].x, 3.6);
+  draft.items[0].x = 2; assert.equal(result.beforeItems[0].x, 3.6);
+  assert.notEqual(result.sourceSignature, JSON.stringify({room: draft.room, items: draft.items, review: draft.review}));
+  for (const mutate of [p => {p.items[0].width = .01;}, p => {p.items[0].name = 'Added item';},
+    p => {p.items[0].x = 0; p.items[0].y = 3;}, p => {p.room = {width: 8, depth: 4};}, p => {p.changes[0].itemId = 'unknown';}]) {
+    const invalid = structuredClone(plan); mutate(invalid); assert.throws(() => readSuggestion(invalid, draft));
+  }
+});
+
+test('plan version parsing preserves manual and suggested snapshots while rejecting mismatched provenance', () => {
+  const source = review(), layout = buildRoomLayout(source);
+  const value = {id: 'version-one', number: 1, label: 'Work corner', createdAt: new Date().toISOString(),
+    project: {name: 'My room', ...layout, review: source}, analysisId: source.analysisId, source: 'manual',
+    recommendation: null, editedSinceSuggestion: false, validation: {warnings: [], warningCount: 0, doorwayChecked: true}, requestFingerprint: 'server-only'};
+  const manual = readPlanVersion(value, 'project-one');
+  assert.equal(manual.project.id, 'project-one'); assert.equal(Object.hasOwn(manual, 'requestFingerprint'), false);
+  value.source = 'suggestion'; value.project.recommendationId = 'suggestion-one';
+  value.recommendation = {id: 'suggestion-one', room: layout.room, items: layout.items, summary: 'Clearer space.',
+    goals: ['Work'], changes: [{itemId: 'desk', reason: 'Near the wall.'}], steps: ['Move desk.'], tradeoffs: [], unmetGoals: [], cautions: []};
+  const suggested = readPlanVersion(value, 'project-one');
+  assert.deepEqual(suggested.recommendation.items, layout.items);
+  for (const change of [v => {v.analysisId = 'other';}, v => {v.recommendation.id = 'other';},
+    v => {v.recommendation.changes = [null];}, v => {v.project.items.push(v.project.items[0]);},
+    v => {v.validation.warningCount = -1;}, v => {v.source = 'manual';}, v => {v.recommendation = null;}]) {
+    const invalid = structuredClone(value); change(invalid); assert.throws(() => readPlanVersion(invalid, 'project-one'));
+  }
+});
+test('version API encodes scoped URLs, sends only the draft and rejects a different returned version', async () => {
+  const source = review(), layout = buildRoomLayout(source), calls = [];
+  const project = {id: 'project-one', name: 'My room', ...layout, review: source};
+  const version = {id: 'request-one', number: 1, label: 'Layout', createdAt: new Date().toISOString(), project,
+    analysisId: source.analysisId, source: 'manual', recommendation: null, editedSinceSuggestion: false,
+    validation: {warnings: [], warningCount: 0, doorwayChecked: true}};
+  const api = createWorkspaceApi(async (path, options) => {calls.push({path, options}); return {project, version};});
+  const draft = {...layout, review: source};
+  await api.saveVersion(project.id, 'request-one', 'Layout', draft);
+  assert.equal(calls[0].path, '/api/projects/project-one/plans');
+  assert.deepEqual(JSON.parse(calls[0].options.body), {requestId: 'request-one', label: 'Layout', project: {name: 'Plan version', ...draft}});
+  await assert.rejects(api.getVersion(project.id, 'wrong-id'));
+  assert.equal(calls.at(-1).path, '/api/projects/project-one/plans/wrong-id');
 });

@@ -1,6 +1,7 @@
 import {track} from './telemetry.js';
 import {apiRequest} from './auth.jsx';
 import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
+import {validateSuggestion, suggestionSignature} from '../../shared/layout-suggestions.js';
 
 // Client limits are usability guards. The backend must independently enforce them.
 export const mediaLimits = {maxDurationMs: 120_000, minDurationMs: 1_000, maxAudioBytes: 10 * 1024 * 1024};
@@ -80,10 +81,53 @@ export function readProject(value) {
       startingRoom: {width: source.startingRoom.width, depth: source.startingRoom.depth}, startingItems,
       photoPlacementCount: source.photoPlacementCount, estimatedSizeCount: source.estimatedSizeCount, reviewSignature: layoutSignature(review)};
   }
-  return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, ...(layout ? {layout} : {}), updatedAt: value.updatedAt};
+  if (value.recommendationId != null && (!text(value.recommendationId) || !value.recommendationId || !review)) throw invalid();
+  return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, ...(layout ? {layout} : {}),
+    ...(value.recommendationId ? {recommendationId: value.recommendationId} : {}), updatedAt: value.updatedAt};
+}
+
+export function readPlanVersion(value, projectId) {
+  if (!object(value) || !text(value.id) || !value.id || !text(value.label) || value.label.length > 80 || !Number.isSafeInteger(value.number) || value.number < 1 ||
+      !text(value.createdAt) || !Number.isFinite(Date.parse(value.createdAt)) || !['manual', 'suggestion'].includes(value.source) || typeof value.editedSinceSuggestion !== 'boolean') throw invalid();
+  const project = readProject({...value.project, id: projectId});
+  if (value.analysisId !== (project.review?.analysisId || null)) throw invalid();
+  const validation = value.validation;
+  if (!object(validation) || !strings(validation.warnings) || validation.warnings.length > 100 || !Number.isSafeInteger(validation.warningCount) || validation.warningCount < validation.warnings.length || typeof validation.doorwayChecked !== 'boolean') throw invalid();
+  let recommendation = null;
+  if (value.recommendation != null) {
+    const source = value.recommendation;
+    if (!object(source) || source.id !== project.recommendationId || !validRoom(source.room) || !text(source.summary) || source.summary.length > 1000 ||
+        !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(source[key]) && source[key].length <= 30 && source[key].every(line => line.length <= 1000)) ||
+        !Array.isArray(source.changes) || source.changes.length > 100 || source.changes.some(change => !object(change) || !text(change.itemId) || !text(change.reason) || change.reason.length > 600)) throw invalid();
+    const originalItems = readLayoutItems(source.items);
+    if (originalItems.length !== project.items.length || project.items.some(item => !originalItems.some(original => original.id === item.id)) ||
+        source.changes.length !== originalItems.length || new Set(source.changes.map(change => change.itemId)).size !== originalItems.length || source.changes.some(change => !originalItems.some(item => item.id === change.itemId))) throw invalid();
+    recommendation = {id: source.id, room: {width: source.room.width, depth: source.room.depth}, items: originalItems, summary: source.summary,
+      ...Object.fromEntries(['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].map(key => [key, [...source[key]]])),
+      changes: source.changes.map(({itemId, reason}) => ({itemId, reason}))};
+  }
+  if ((value.source === 'suggestion') !== !!recommendation || (!!project.recommendationId !== !!recommendation)) throw invalid();
+  return {id: value.id, label: value.label, number: value.number, createdAt: value.createdAt, project, analysisId: value.analysisId,
+    source: value.source, recommendation, editedSinceSuggestion: value.editedSinceSuggestion,
+    validation: {warnings: [...validation.warnings], warningCount: validation.warningCount, doorwayChecked: validation.doorwayChecked}};
 }
 
 // Request injection is used by isolated tests only; production always uses Firebase.
+export function readSuggestion(value, draft) {
+  const fail = () => new Error('The server returned an unreliable layout suggestion. Your current layout is unchanged.');
+  if (!object(value) || !text(value.id) || !value.id || !text(value.summary) || !value.summary.trim() || value.summary.length > 1000 ||
+      !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(value[key]) && value[key].length <= 20 && value[key].every(line => line.length <= 1000)) ||
+      value.room?.width !== draft.room.width || value.room?.depth !== draft.room.depth || !Array.isArray(value.changes) || value.changes.length !== draft.items.length) throw fail();
+  const items = readLayoutItems(value.items);
+  if (items.some(item => {const old = draft.items.find(entry => entry.id === item.id); return !old || ['name', 'width', 'depth', 'color'].some(key => item[key] !== old[key]);})) throw fail();
+  let checked;
+  try {checked = validateSuggestion(draft, items);} catch {throw fail();}
+  if (new Set(value.changes.map(change => change.itemId)).size !== draft.items.length || value.changes.some(change => !draft.items.some(item => item.id === change.itemId) || !text(change.reason) || change.reason.length > 600)) throw fail();
+  const {x, y, width, depth} = draft.review.geometry.door;
+  return {id: value.id, summary: value.summary, items: checked, room: {...draft.room}, door: {x, y, width, depth},
+    steps: [...value.steps], tradeoffs: [...value.tradeoffs], unmetGoals: [...value.unmetGoals], goals: [...value.goals], cautions: [...value.cautions],
+    changes: value.changes.map(({itemId, reason}) => ({itemId, reason})), sourceSignature: suggestionSignature(draft), beforeItems: draft.items.map(item => ({...item}))};
+}
 export function createWorkspaceApi(request = apiRequest) {
   const json = (method, body, signal) => ({method, signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   async function call(path, options) {
@@ -97,6 +141,40 @@ export function createWorkspaceApi(request = apiRequest) {
     }
   }
   return {
+    async listVersions(projectId, cursor, signal) {
+      const body = await call(`/api/projects/${segment(projectId)}/plans${cursor ? `?cursor=${segment(cursor)}` : ''}`, {signal});
+      if (!Array.isArray(body?.plans) || body.plans.length > 20 || new Set(body.plans.map(plan => plan.id)).size !== body.plans.length ||
+          body.plans.some(plan => !object(plan) || !text(plan.id) || !plan.id || !text(plan.label) || !Number.isSafeInteger(plan.number) || plan.number < 1 || !Number.isFinite(Date.parse(plan.createdAt)) || !['manual', 'suggestion'].includes(plan.source) || !Number.isInteger(plan.itemCount)) ||
+          !(body.nextCursor === null || (text(body.nextCursor) && body.nextCursor))) throw invalid();
+      return {plans: body.plans.map(({id, label, number, createdAt, source, itemCount}) => ({id, label, number, createdAt, source, itemCount})), nextCursor: body.nextCursor};
+    },
+    async getVersion(projectId, versionId, signal) {
+      const version = readPlanVersion((await call(`/api/projects/${segment(projectId)}/plans/${segment(versionId)}`, {signal}))?.version, projectId);
+      if (version.id !== versionId) throw invalid();
+      return version;
+    },
+    async saveVersion(projectId, requestId, label, draft, signal) {
+      track('plan_version_save_started');
+      const body = await call(`/api/projects/${segment(projectId)}/plans`, json('POST', {requestId, label, project: {name: 'Plan version', ...draft}}, signal));
+      const project = readProject(body?.project), version = readPlanVersion(body?.version, projectId);
+      if (project.id !== projectId || version.id !== requestId) throw invalid();
+      return {project, version};
+    },
+    async suggest(draft, projectId, signal) {
+      const controller = new AbortController(), abort = () => controller.abort(); let timedOut = false;
+      signal?.addEventListener('abort', abort, {once: true}); if (signal?.aborted) abort();
+      const timer = setTimeout(() => {timedOut = true; abort();}, 100000);
+      track('plan_requested');
+      try {
+        const body = {project: {name: 'Room suggestion', ...draft}, ...(projectId ? {projectId} : {})};
+        const result = await call('/api/plans', json('POST', body, controller.signal));
+        return readSuggestion(result?.plan, draft);
+      } catch (error) {
+        if (timedOut) throw new Error('The suggestion took too long. Your current layout is unchanged; try again.');
+        if (error.name !== 'AbortError') track('plan_failed');
+        throw error;
+      } finally {clearTimeout(timer); signal?.removeEventListener('abort', abort);}
+    },
     async analyze({photos, recording, signal, onStatus = () => {}}) {
       if (!photos?.sessionId || !photos.items?.length || !recording?.blob?.size) throw new Error('Choose room photos and record a fresh voice brief first.');
       if (recording.durationMs < mediaLimits.minDurationMs || recording.durationMs > mediaLimits.maxDurationMs || recording.blob.size > mediaLimits.maxAudioBytes) throw new Error('Record a brief between 1 second and 2 minutes, under 10 MB.');

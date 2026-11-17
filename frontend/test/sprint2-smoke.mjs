@@ -9,6 +9,9 @@ import {createApp} from '../../backend/src/app.js';
 import {readConfig} from '../../backend/src/config.js';
 import {validateAudio} from '../../backend/src/services/media.js';
 import {projectSchema, validate} from '../../backend/src/schemas.js';
+import {ProjectStore} from '../../backend/src/services/projects.js';
+import {database} from '../../backend/test/helpers/firestore.js';
+import {validateSuggestion} from '../../shared/layout-suggestions.js';
 
 // Only the isolated fixture bundle substitutes authentication. The actual app
 // bundle and backend are tested separately below with their production code.
@@ -41,7 +44,7 @@ const buildResult = await build({
       export async function apiRequest(path,{binary=false,...options}={}){
         const uid=sessionStorage.getItem('isolated-account')??'alpha';
         if(!uid)throw new Error('Sign in to continue.');
-        const response=await fetch(path,{...options,headers:{...options.headers,'X-Fixture-Owner':uid,'X-Fixture-Analysis-Mode':window.fixtureAnalysisMode||'success'}});
+        const response=await fetch(path,{...options,headers:{...options.headers,'X-Fixture-Owner':uid,'X-Fixture-Analysis-Mode':window.fixtureAnalysisMode||'success','X-Fixture-Plan-Mode':window.fixturePlanMode||'success'}});
         if(!response.ok){const data=await response.json();throw Object.assign(new Error(data.error.message),{status:response.status,code:data.error.code});}
         if(response.status===204)return null;
         return binary?response.blob():response.json();
@@ -50,6 +53,7 @@ const buildResult = await build({
   }}],
 });
 const selections = new Map(), projects = new Map(), analyses = new Map();
+const historyDb = database(), historyStore = new ProjectStore(readConfig({}), {db: historyDb});
 let serial = 0, lastAudio = null, polls = 0, writes = 0;
 const samplePhoto = await readFile(join(root, 'frontend/public/images/sample-room.png'));
 const responseAnalysis = id => ({id, status: 'completed', photo: {
@@ -106,17 +110,45 @@ const server = http.createServer(async (req, res) => {
       const id = path.split('/').at(-1); if (analyses.get(id) !== uid) return missing(res);
       polls++; return send(res, 200, {analysis: responseAnalysis(id)});
     }
+    if (path === '/api/plans' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req)), draft = validate(projectSchema, body.project);
+      if (body.projectId) assert.equal(projects.get(body.projectId)?.uid, uid);
+      else assert.equal(analyses.get(draft.review.analysisId), uid);
+      const mode = req.headers['x-fixture-plan-mode'];
+      if (mode === 'slow') await new Promise(resolve => setTimeout(resolve, 350));
+      if (mode === 'unavailable') return send(res, 503, {error: {code: 'PLANNING_NOT_CONFIGURED', message: 'Fixture suggestions unavailable.'}});
+      const items = validateSuggestion(draft, draft.items.map((item, i) => ({id: item.id, x: i ? 4 : 1, y: i ? 2 : 1, angle: 0})));
+      if (mode === 'invalid') items[0].width = .01;
+      const plan = {id: `fixture-plan-${++serial}`, room: draft.room, items, summary: 'A clearer entrance for your room.',
+        steps: ['Move the desk, then the sofa.'], tradeoffs: ['Check real walking space.'], unmetGoals: [], goals: draft.review.audio.goals,
+        cautions: ['Verify your furniture measurements.'], changes: items.map(item => ({itemId: item.id, reason: 'Keep the doorway clear.'})), model: 'fixture-model', createdAt: new Date().toISOString()};
+      await historyStore.stagePlan(uid, draft, plan, body.projectId);
+      return send(res, 201, {plan});
+    }
     if (path === '/api/projects') {
       if (req.method === 'GET') return send(res, 200, {projects: [...projects.values()].filter(value => value.uid === uid).map(({project: {id, name, updatedAt}}) => ({id, name, updatedAt}))});
       const project = {...validate(projectSchema, JSON.parse(await readBody(req))), id: `project-${++serial}`, updatedAt: new Date().toISOString()};
       assert.ok(!project.review || analyses.get(project.review.analysisId) === uid);
       writes++; projects.set(project.id, {uid, project}); return send(res, 201, {project});
     }
+    const historyPath = path.match(/^\/api\/projects\/([^/]+)\/plans(?:\/([^/]+))?$/);
+    if (historyPath) {
+      const [, id, versionId] = historyPath, entry = projects.get(id);
+      if (entry?.uid !== uid) return missing(res);
+      const parentPath = `users/${uid}/projects/${id}`;
+      historyDb.rows.set(parentPath, {...historyDb.rows.get(parentPath), ...structuredClone(entry.project)});
+      if (entry.project.review) historyDb.rows.set(`${parentPath}/analyses/${entry.project.review.analysisId}`, {id: entry.project.review.analysisId});
+      if (req.method === 'POST') {
+        const result = await historyStore.savePlanVersion(uid, id, JSON.parse(await readBody(req)));
+        writes++; projects.set(id, {uid, project: result.project}); return send(res, 201, result);
+      }
+      return send(res, 200, versionId ? {version: await historyStore.getPlanVersion(uid, id, versionId)} : await historyStore.listPlanVersions(uid, id, new URL(req.url, 'http://localhost').searchParams.get('cursor')));
+    }
     if (path.startsWith('/api/projects/')) {
       const id = path.split('/').at(-1), entry = projects.get(id);
       if (entry?.uid !== uid) return missing(res);
       if (req.method === 'GET') return send(res, 200, {project: entry.project});
-      if (req.method === 'DELETE') {writes++; projects.delete(id); res.writeHead(204); return res.end();}
+      if (req.method === 'DELETE') {if (historyDb.rows.has(`users/${uid}/projects/${id}`)) await historyStore.remove(uid, id); writes++; projects.delete(id); res.writeHead(204); return res.end();}
       const project = {...validate(projectSchema, JSON.parse(await readBody(req))), id, updatedAt: new Date().toISOString()};
       writes++; projects.set(id, {uid, project}); return send(res, 200, {project});
     }
@@ -132,7 +164,7 @@ const production = createApp({config: readConfig({})});
 const productionServer = http.createServer(production.app), productionUrl = await listen(productionServer);
 
 async function run(engine, browserType, options) {
-  selections.clear(); projects.clear(); analyses.clear(); lastAudio = null; polls = 0; writes = 0;
+  selections.clear(); projects.clear(); analyses.clear(); historyDb.rows.clear(); lastAudio = null; polls = 0; writes = 0;
   const browser = await browserType.launch(options);
   let page;
   const pageErrors = [];
@@ -161,6 +193,8 @@ async function run(engine, browserType, options) {
       }});
     }, engine === 'webkit');
     const button = name => page.getByRole('button', {name, exact: true});
+    const savedView = () => page.getByRole('link', {name: 'My saved layouts', exact: true}).click();
+    const editorView = () => page.getByRole('link', {name: 'Room editor', exact: true}).click();
     const valueEquals = async (locator, expected) => {
       await page.waitForFunction(({element, expected}) => element.value === expected, {element: await locator.elementHandle(), expected});
       assert.equal(await locator.inputValue(), expected);
@@ -168,7 +202,7 @@ async function run(engine, browserType, options) {
     const shown = text => page.getByText(text, {exact: false}).first().waitFor();
     const missingText = async text => assert.equal(await page.getByText(text, {exact: false}).count(), 0, text);
     await page.goto(`${url}/app.html`);
-    await shown('You haven’t saved any projects yet.');
+    await savedView(); await shown('You haven’t saved any projects yet.'); await editorView();
     const nativeRecording = await page.evaluate(() => !!(globalThis.isSecureContext && navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder));
     await button('Choose room photos').click(); await shown('1 room photo imported');
     assert.equal(selections.size, 1);
@@ -210,8 +244,8 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Furniture 1 depth (m)', {exact: true}).fill('0.7');
     await page.getByRole('checkbox', {name: 'I measured this furniture.', exact: true}).first().check();
     await page.getByLabel('Room goals', {exact: false}).fill('Keep a clear path to the door');
-    await page.getByLabel('Project name').fill('Fixture living room');
-    await button('Save project').click(); await shown('Confirm the room dimensions and doorway area');
+    await savedView(); await page.getByLabel('Project name').fill('Fixture living room');
+    await button('Save project').click(); await shown('Confirm the room dimensions and doorway area'); await editorView();
     assert.equal(writes, 0);
     assert.ok(await button('Build editable layout').isDisabled());
     await page.getByLabel('Confirmed room width (m)', {exact: true}).fill('6');
@@ -222,7 +256,7 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Door area depth (m)', {exact: true}).fill('0.8');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
-    await button('Save project').click(); await shown('Build your editable layout before saving this project.');
+    await savedView(); await button('Save project').click(); await shown('Build your editable layout before saving this project.'); await editorView();
     assert.equal(writes, 0, 'a new analyzed draft still needs its first layout build');
     await button('Build editable layout').click(); await shown('Your room, ready to rearrange.');
     const canvas = page.getByRole('group', {name: 'Editable top-down room plan', exact: true});
@@ -257,8 +291,7 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Furniture 1', {exact: true}).fill('Updated desk');
     await shown('Your review has changed.');
     assert.equal(await desk.getAttribute('data-x'), editedX);
-    assert.ok(await button('Save layout').isDisabled());
-    await button('Save project').click(); await shown('The review has changed. Update your editable layout');
+    await savedView(); await button('Save project').click(); await shown('The review has changed. Update your editable layout'); await editorView();
     page.once('dialog', dialog => dialog.dismiss()); await button('Update editable layout').click();
     assert.equal(await desk.getAttribute('data-x'), editedX);
     page.once('dialog', dialog => dialog.accept()); await button('Update editable layout').click();
@@ -276,7 +309,7 @@ async function run(engine, browserType, options) {
     await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '6');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.locator('#room-canvas-section').screenshot({path: join(output, `${engine}-photo-layout-fixture.png`)});
-    await button('Save project').click(); await shown('Saved Fixture living room.');
+    await savedView(); await button('Save project').click(); await shown('Saved Fixture living room.');
     assert.equal(projects.size, 1);
     const first = [...projects.values()][0].project;
     assert.equal(first.review.inventory[0].name, 'Updated desk');
@@ -288,22 +321,22 @@ async function run(engine, browserType, options) {
     await button('Choose room photos').click(); await shown('1 room photo imported');
     assert.equal(selections.size, 1); assert.ok(!selections.has(previousSelection));
     await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
-    await button('Save layout').click();
-    await page.getByRole('link', {name: 'My saved layout (1)', exact: true}).click();
-    await shown('Your room, arranged your way.');
-    assert.equal(await page.locator('[data-item]').count(), 2);
-    assert.equal(await page.getByLabel('Confirmed doorway clearance').count(), 1);
-    await button('Continue editing').click(); await shown('Loaded your saved layout.');
-    assert.equal(await page.locator('[data-item]').count(), 2);
+    await editorView();
+    await page.getByRole('link', {name: 'Save / view layouts', exact: true}).click();
+    assert.equal(await page.getByRole('link', {name: 'My saved layouts', exact: true}).count(), 1);
+    assert.equal(await page.getByRole('link', {name: 'Plan history', exact: true}).count(), 0);
+    assert.equal(await page.getByText('SAVED IN THIS TAB', {exact: true}).count(), 0);
+    await shown('Plan versions — Fixture living room');
+    await editorView();
     await page.setViewportSize({width: 390, height: 844});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
-    await page.reload(); await button('Open Fixture living room').click(); await shown('Opened Fixture living room.');
+    await page.reload(); await savedView(); await button('Open Fixture living room').click(); await shown('Editing Fixture living room.');
     await valueEquals(page.getByLabel('Furniture 1', {exact: true}), 'Updated desk');
     assert.equal(await page.locator('[data-item]').count(), 2);
     assert.equal(await page.locator('.sample-source').count(), 0);
-    await page.getByLabel('Project name').fill('Renamed room');
-    await button('Move right').click(); await button('Update project').click(); await shown('Saved Renamed room.');
+    await savedView(); await page.getByLabel('Project name').fill('Renamed room');
+    await editorView(); await button('Move right').click(); await savedView(); await button('Update project').click(); await shown('Saved Renamed room.'); await editorView();
     assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
     assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
     await page.evaluate(() => {window.fixtureMicDenied = false;});
@@ -311,14 +344,14 @@ async function run(engine, browserType, options) {
     await button('Sign out').click(); await shown('signed out');
     assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
     await missingText('Check what Roomwise picked up.'); assert.equal(await audio.count(), 0);
-    await page.evaluate(() => window.switchFixtureAccount('beta')); await shown('You haven’t saved any projects yet.');
+    await page.evaluate(() => window.switchFixtureAccount('beta')); await savedView(); await shown('You haven’t saved any projects yet.');
     assert.equal(await button('Open Renamed room').count(), 0);
-    await page.evaluate(() => window.switchFixtureAccount('alpha')); await button('Delete Renamed room').click();
+    await page.evaluate(() => window.switchFixtureAccount('alpha')); await savedView(); await button('Delete Renamed room').click();
     await button('Cancel').click(); assert.equal(projects.size, 1);
     await button('Delete Renamed room').click(); await button('Delete project permanently').click();
     await shown('Deleted Renamed room.'); assert.equal(projects.size, 0);
     // Projects saved before photo-layout metadata existed must keep their actual
-    // arrangement through rename, editing, reload and tab preview round trips.
+    // arrangement through rename, editing, reload and version-history navigation.
     await page.setViewportSize({width: 1280, height: 900});
     const oldAnalysis = responseAnalysis('legacy-analysis');
     const legacyProject = {id: 'legacy-project', name: 'Existing room', room: {width: 7, depth: 5},
@@ -328,18 +361,18 @@ async function run(engine, browserType, options) {
         geometry: {width: 7, depth: 5, confirmed: true, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: true}}},
       updatedAt: new Date().toISOString()};
     projects.set(legacyProject.id, {uid: 'alpha', project: structuredClone(legacyProject)});
-    await page.reload(); await button('Open Existing room').click(); await shown('Opened Existing room.');
+    await page.reload(); await savedView(); await button('Open Existing room').click(); await shown('Editing Existing room.');
     const saveExisting = async () => {
-      await button('Update project').click();
+      await savedView(); await button('Update project').click();
       await page.waitForFunction(() => {
         const section = document.querySelector('.project-history');
         return section.querySelector('[role="alert"]') || section.textContent.includes('Saved Legacy renamed room.');
       });
       assert.equal(await page.locator('.project-history [role="alert"]').count(), 0, 'an existing project must save without rebuilding');
       await shown('Saved Legacy renamed room.');
-      return projects.get('legacy-project').project;
+      await editorView(); return projects.get('legacy-project').project;
     };
-    await page.getByLabel('Project name').fill('Legacy renamed room');
+    await savedView(); await page.getByLabel('Project name').fill('Legacy renamed room');
     let legacySaved = await saveExisting();
     assert.deepEqual(legacySaved.items, legacyProject.items); assert.deepEqual(legacySaved.room, legacyProject.room);
     assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
@@ -348,12 +381,11 @@ async function run(engine, browserType, options) {
     legacySaved = await saveExisting();
     const legacyEdits = [{...legacyProject.items[0], x: 1.33, width: 1.75, angle: 0}, legacyProject.items[1]];
     assert.deepEqual(legacySaved.items, legacyEdits); assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
-    await page.reload(); await button('Open Legacy renamed room').click(); await shown('Opened Legacy renamed room.');
+    await page.reload(); await savedView(); await button('Open Legacy renamed room').click(); await shown('Editing Legacy renamed room.');
     await valueEquals(page.getByLabel('Width (m)', {exact: true}), '1.75');
     assert.equal(Number(await page.locator('[data-item="fixture-desk"]').getAttribute('data-x')), 1.33);
-    await button('Save layout').click(); await page.getByRole('link', {name: 'My saved layout (1)', exact: true}).click();
-    await button('Continue editing').click(); await shown('Loaded your saved layout.');
-    assert.deepEqual((await saveExisting()).items, legacyEdits);
+    await savedView(); await shown('Plan versions — Legacy renamed room');
+    await editorView(); assert.deepEqual((await saveExisting()).items, legacyEdits);
     page.once('dialog', dialog => dialog.dismiss()); await button('Rebuild starting layout').click();
     assert.deepEqual((await saveExisting()).items, legacyEdits);
     assert.equal(Object.hasOwn(projects.get('legacy-project').project, 'layout'), false);
@@ -362,22 +394,130 @@ async function run(engine, browserType, options) {
     legacySaved = await saveExisting();
     assert.equal(legacySaved.layout.source, 'photo-estimate');
     assert.deepEqual(legacySaved.layout.startingItems, legacySaved.items);
-    await button('New project').click(); await shown('Started a new room draft.');
+    // Suggestions are previews until applied; cancel, stale data, invalid output
+    // and account changes must never replace or implicitly save the current room.
+    const beforeSuggestion = structuredClone(legacySaved.items), beforeSuggestionWrites = writes;
+    const editablePlan = page.getByRole('group', {name: 'Editable top-down room plan', exact: true});
+    const canvasPositions = async () => {await editablePlan.waitFor(); return editablePlan.locator('[data-item]').evaluateAll(elements => elements.map(element => ({id: element.dataset.item, x: Number(element.dataset.x), y: Number(element.dataset.y)})));};
+    const beforePositions = await canvasPositions();
+    await button('Suggest a new layout').click(); await shown('A clearer entrance for your room.');
+    assert.deepEqual(await canvasPositions(), beforePositions); assert.equal(writes, beforeSuggestionWrites);
+    assert.equal(await page.getByRole('group', {name: 'Suggested top-down room plan', exact: true}).count(), 1);
+    await page.setViewportSize({width: 390, height: 844});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator('.recommendation-panel').screenshot({path: join(output, `${engine}-suggestion-fixture.png`)});
+    await page.setViewportSize({width: 1280, height: 900});
+    await button('Keep current layout').click(); assert.deepEqual(await canvasPositions(), beforePositions);
+    await button('Suggest a new layout').click(); await shown('A clearer entrance for your room.');
+    await button('Apply suggested layout').click(); await shown('Suggestion applied. You can keep editing');
+    await page.waitForFunction(() => Number(document.querySelector('[aria-label="Editable top-down room plan"] [data-item="fixture-desk"]').dataset.x) === 1);
+    assert.equal(writes, beforeSuggestionWrites);
+    await saveExisting();
+    assert.equal(projects.get('legacy-project').project.items[0].x, 1);
+    assert.deepEqual(projects.get('legacy-project').project.layout.startingItems, legacySaved.layout.startingItems);
+    await button('Undo applied suggestion').click(); assert.deepEqual(await canvasPositions(), beforePositions);
+    await saveExisting(); assert.deepEqual(projects.get('legacy-project').project.items, beforeSuggestion);
+    await button('Suggest a new layout').click(); await shown('A clearer entrance for your room.');
+    await button('Move right').click(); await shown('Your room or goals changed.');
+    assert.ok(await button('Apply suggested layout').isDisabled());
+    await button('Keep current layout').click();
+    const editedPositions = await canvasPositions();
+    await page.evaluate(() => {window.fixturePlanMode = 'slow';});
+    await button('Suggest a new layout').click(); await shown('Considering your goals');
+    await button('Cancel suggestion').click(); await new Promise(resolve => setTimeout(resolve, 400));
+    assert.deepEqual(await canvasPositions(), editedPositions);
+    assert.equal(await page.getByRole('group', {name: 'Suggested top-down room plan', exact: true}).count(), 0);
+    await page.evaluate(() => {window.fixturePlanMode = 'unavailable';});
+    await button('Suggest a new layout').click(); await shown('Fixture suggestions unavailable.');
+    assert.deepEqual(await canvasPositions(), editedPositions);
+    await page.evaluate(() => {window.fixturePlanMode = 'invalid';});
+    await button('Suggest a new layout').click(); await shown('The server returned an unreliable layout suggestion.');
+    assert.deepEqual(await canvasPositions(), editedPositions);
+    await page.evaluate(() => {window.fixturePlanMode = 'slow';});
+    await button('Suggest a new layout').click(); await shown('Considering your goals');
+    await page.evaluate(() => window.switchFixtureAccount('beta')); await savedView(); await shown('You haven’t saved any projects yet.');
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(await page.getByRole('group', {name: 'Suggested top-down room plan', exact: true}).count(), 0);
+    await page.evaluate(() => window.switchFixtureAccount('alpha'));
+    await savedView(); await button('Open Legacy renamed room').click(); await shown('Editing Legacy renamed room.');
+    // Persist and inspect real ProjectStore versions through the history UI.
+    await page.evaluate(() => {window.fixturePlanMode = 'success';});
+    await button('Suggest a new layout').click(); await shown('A clearer entrance for your room.');
+    await button('Apply suggested layout').click();
+    await savedView();
+    await shown('No plan versions saved yet.');
+    await page.getByLabel('Version label (optional)').fill('Clear entrance');
+    await button('Save plan version').click(); await shown('Saved plan version 1.');
+    await shown('Saved suggestion explanation');
+    const versionOne = await historyStore.getPlanVersion('alpha', 'legacy-project', (await historyStore.listPlanVersions('alpha', 'legacy-project')).plans[0].id);
+    assert.equal(versionOne.source, 'suggestion'); assert.equal(versionOne.editedSinceSuggestion, false);
+    await page.getByRole('link', {name: 'Room editor', exact: true}).click();
+    await button('Move right').click();
+    const secondPositions = await canvasPositions();
+    await savedView();
+    await button('Save plan version').click(); await shown('Saved plan version 2.');
+    await shown('This layout was edited after the suggestion.');
+    await page.getByRole('button', {name: 'View plan version 1', exact: true}).click();
+    await page.getByRole('article', {name: 'Saved plan version 1', exact: true}).waitFor();
+    const writesBeforeOpen = writes;
+    await button('Open this version in editor').click();
+    await button('Keep editing current layout').click();
+    await page.getByRole('link', {name: 'Room editor', exact: true}).click();
+    assert.deepEqual(await canvasPositions(), secondPositions);
+    await savedView();
+    await page.getByRole('button', {name: 'View plan version 1', exact: true}).click();
+    await page.getByRole('article', {name: 'Saved plan version 1', exact: true}).waitFor();
+    await button('Open this version in editor').click(); await button('Open saved version').click();
+    await shown('Opened plan version 1.');
+    assert.equal(writes, writesBeforeOpen, 'opening a version must not write to the project');
+    assert.equal(projects.get('legacy-project').project.items[0].x, versionOne.project.items[0].x + .1);
+    assert.equal((await canvasPositions())[0].x, versionOne.project.items[0].x);
+    await savedView();
+    await button('Save plan version').click(); await shown('Saved plan version 3.');
+    assert.deepEqual(await historyStore.getPlanVersion('alpha', 'legacy-project', versionOne.id), versionOne);
+    await page.setViewportSize({width: 390, height: 844});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator('.plan-history').screenshot({path: join(output, `${engine}-plan-history-fixture.png`)});
+    await page.setViewportSize({width: 1280, height: 900});
+    // Pagination uses the actual store's sequence/cursor behavior.
+    for (let i = 4; i <= 22; i++) {
+      const current = projects.get('legacy-project').project;
+      const {id, updatedAt, createdAt, planVersionCount, latestPlanId, ...body} = current;
+      await historyStore.savePlanVersion('alpha', 'legacy-project', {requestId: `seed-version-${i}`, label: '', project: body});
+    }
+    // Keep the fixture project's parent metadata consistent with direct fixture seeds.
+    projects.set('legacy-project', {uid: 'alpha', project: await historyStore.get('alpha', 'legacy-project')});
+    await button('Refresh plan history').click();
+    await page.getByRole('button', {name: 'View plan version 22', exact: true}).waitFor();
+    assert.equal(await page.getByRole('button', {name: 'View plan version 1', exact: true}).count(), 0);
+    await button('Load older versions').click();
+    await page.getByRole('button', {name: 'View plan version 1', exact: true}).waitFor();
+    await page.reload(); await shown('Save a project or open one');
+    await button('History for Legacy renamed room').click(); await shown('Plan versions — Legacy renamed room');
+    assert.equal(await page.getByRole('group', {name: 'Editable top-down room plan', exact: true}).count(), 0);
+    await savedView();
+    await page.getByRole('button', {name: 'View plan version 3', exact: true}).waitFor();
+    await page.evaluate(() => window.switchFixtureAccount('beta')); await shown('Save a project or open one');
+    assert.equal(await page.getByRole('button', {name: 'View plan version 3', exact: true}).count(), 0);
+    await page.evaluate(() => window.switchFixtureAccount('alpha'));
+    await savedView(); await button('Open Legacy renamed room').click(); await shown('Editing Legacy renamed room.');
+    await savedView(); await button('New project').click(); await shown('Started a new room draft.');
     await page.evaluate(value => window.seedFixtureAnalysis(value), responseAnalysis('fresh-after-legacy'));
-    await page.getByLabel('Project name').fill('Fresh draft');
+    await savedView(); await page.getByLabel('Project name').fill('Fresh draft');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
     const beforeFreshSave = writes;
-    await button('Save project').click(); await shown('Build your editable layout before saving this project.');
+    await savedView(); await button('Save project').click(); await shown('Build your editable layout before saving this project.'); await editorView();
     assert.equal(writes, beforeFreshSave, 'the legacy exception must clear when starting a new project');
     const response = await page.goto(`${productionUrl}/app.html`); await shown('The everyday living room.');
     assert.match(response.headers()['content-security-policy'], /media-src 'self' blob:/);
-    await button('Try a clearer doorway').click(); await button('Save layout').click();
-    await page.getByRole('link', {name: 'My saved layout (1)', exact: true}).click(); await shown('Your room, arranged your way.');
+    await button('Try a clearer doorway').click(); await savedView();
+    await shown('Sign in to save projects and browse their plan versions.');
+    assert.equal(await page.getByRole('link', {name: 'Plan history', exact: true}).count(), 0);
     assert.equal(await button('Record voice brief').count(), 0);
     assert.equal(await page.locator('.project-history').count(), 0);
     assert.deepEqual(pageErrors, []);
-    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'legacy project rename/edit/reload without rebuilding and explicit conversion', 'fresh-draft build requirement after legacy reset', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'single saved-layout destination with project-linked version history', 'create/reload/open/update/delete', 'legacy project rename/edit/reload without rebuilding and explicit conversion', 'fresh-draft build requirement after legacy reset', 'suggestion preview/apply/undo/save, stale protection, invalid response, cancel, account cleanup and mobile comparison', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'immutable version save, explanations, edit notice, cancel/open, reload, account isolation and mobile history', 'production example editor and audio policy'], pageErrors};
   } catch (error) {
     console.error('Fixture page errors:', JSON.stringify(pageErrors));
     if (page) await page.screenshot({path: join(output, `${engine}-failure.png`), fullPage: true}).catch(() => {});

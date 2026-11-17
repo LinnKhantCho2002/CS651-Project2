@@ -5,6 +5,7 @@ COPY frontend/package.json frontend/package.json
 COPY backend/package.json backend/package.json
 RUN npm ci
 COPY frontend frontend
+COPY shared shared
 RUN npm run build
 
 FROM node:24-bookworm-slim AS runtime
@@ -17,6 +18,7 @@ COPY backend/package.json backend/package.json
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/frontend/dist frontend/dist
 COPY backend/src backend/src
+COPY shared shared
 USER node
 EXPOSE 8080
 CMD ["node", "backend/src/server.js"]

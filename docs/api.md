@@ -23,7 +23,8 @@ Errors have shape `{ "error": { "code": "SIGN_IN_REQUIRED", "message": "Sign in 
 | `GET /api/photos/sessions/:id/items` | Owner | `{items: [{id, filename, mimeType}], maxPhotos}`; paginated provider retrieval; still images only |
 | `GET /api/photos/sessions/:id/items/:itemId/content` | Owner | Bounded image bytes with image Content-Type; no browser-visible provider token/base URL |
 | `DELETE /api/photos/sessions/:id` | Owner | Attempt provider deletion, clear local state; 204 on success |
-| `/api/plans` | Firebase | 501; ADK planning remains deferred |
+| `POST /api/plans` | Firebase + owned analysis | Validated ADK suggestion preview; see contract below |
+| `GET /api/plans` | Firebase | 501; use the per-project plan-history endpoints below |
 | `POST /api/client-errors` | Firebase | Allowlisted `{kind, stage}` categories only, at most 5/minute/account; 204 |
 | `/api/admin/*` | Firebase + verified admin claim | 403 for ordinary users, 501 for admins until implementation |
 
@@ -60,3 +61,11 @@ GA4 client events use the public measurement ID. Server events require a separat
 Photo inventory entries may include nullable `placement: {x,y,width,depth,angle}`. Positions and final rotated footprints are normalized to the room axes; angle is 0/90 and valid footprints remain inside the unit rectangle. Reviewed entries may add metric `dimensions: {width,depth,confirmed}`.
 
 Project writes accept optional `layout: {source: "photo-estimate", analysisId, door, startingRoom, startingItems, photoPlacementCount, estimatedSizeCount, reviewSignature?}`. Zod validates the extension, matching inventory IDs, owned-analysis reference consistency and confirmed starting geometry. The existing Firestore transaction persists it and retains the immutable original analysis. Existing routes, Vertex/ADC configuration and telemetry are preserved. The browser recomputes reviewSignature on load; it grants no authority.
+
+## Layout suggestions
+
+`POST /api/plans` accepts `{project: {name, room, items, review, layout?}, projectId?}`. It returns 201 `{plan: {id, room, items, summary, goals, changes, steps, tradeoffs, unmetGoals, cautions, model, createdAt}}` without changing a project. Reviewed goals, confirmed matching geometry and an owned staged/saved analysis are required. Suggestions retain 1–20 item IDs and physical dimensions and are validated before explanation. The client independently checks the response, previews it, and requires explicit Apply; persistence uses existing project routes. Enable `PLANNING_ENABLED` with the existing Vertex/ADC and Firestore configuration. Runs have at most three model calls, persisted usage caps and a 90-second server deadline. See [full contract](layout-suggestions.md).
+
+## Saved plan versions
+
+See [Plan history](plan-history.md) for `POST/GET /api/projects/:projectId/plans` and `GET /api/projects/:projectId/plans/:versionId`. Explicit saves append immutable snapshots and atomically update the current project; opening a version only loads the editor. The strict project DTO accepts an optional server-issued `recommendationId`, with server-side ownership and analysis checks before adopting explanations.
