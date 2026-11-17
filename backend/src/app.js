@@ -10,11 +10,12 @@ import {ProjectStore} from './services/projects.js';
 import {GeminiService} from './services/gemini.js';
 import {Telemetry, requestTelemetry, logEvent} from './services/telemetry.js';
 import {workspaceRoutes} from './routes/workspace.js';
+import {RequirementsAgent} from './services/requirements-agent.js';
 
-export function createApp({config = readConfig(), verifyToken, photosService, signInService, projectStore, modelService, telemetryService, readAudio} = {}) {
+export function createApp({config = readConfig(), verifyToken, photosService, signInService, projectStore, modelService, telemetryService, requirementsAgent: suppliedRequirementsAgent, readAudio} = {}) {
   const app = express(), photos = photosService || new PhotosService(config);
   const signIn = signInService || new GoogleSignInService(config);
-  const store = projectStore || new ProjectStore(config), model = modelService || new GeminiService(config), telemetry = telemetryService || new Telemetry(config);
+  const store = projectStore || new ProjectStore(config), model = modelService || new GeminiService(config), telemetry = telemetryService || new Telemetry(config), requirementsAgent = suppliedRequirementsAgent || new RequirementsAgent();
   app.disable('x-powered-by');
   app.use(helmet({
     // Firebase popup sign-in needs access to the cross-origin window.
@@ -81,7 +82,7 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
   app.get('/api/photos/sessions/:id/items/:itemId/content', async (req, res) => {const {bytes, mimeType} = await photos.image(req.user.uid, req.params.id, req.params.itemId); res.type(mimeType).set('Content-Disposition', 'inline').send(bytes);});
   app.delete('/api/photos/sessions/:id', async (req, res) => {await photos.remove(req.user.uid, req.params.id); res.status(204).end();});
   const later = feature => (req, res, next) => next(new ApiError(501, 'NOT_IMPLEMENTED', `${feature} is planned for a later sprint.`));
-  app.use('/api', workspaceRoutes({config, photos, store, model, telemetry, readAudio}));
+  app.use('/api', workspaceRoutes({config, photos, store, model, telemetry, requirementsAgent, readAudio}));
   const errorReports = new Map();
   app.post('/api/client-errors', (req, res, next) => {
     const now = Date.now();

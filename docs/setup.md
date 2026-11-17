@@ -2,7 +2,7 @@
 
 ## Baseline
 
-1. Use Node 24.12+ (the `.nvmrc` selects Node 24), then run `npm ci` at the repository root.
+1. Use Node 24.12+ (the `.nvmrc` selects Node 24), and install `ffmpeg` plus `ffprobe` for encoded-audio validation, then run `npm ci` at the repository root. The included VS Code workspace settings can find local copies under `.tools/`; keep those binaries ignored and never commit them.
 2. Copy `.env.example` to `.env`. Keep `.env` local; the root ignore file excludes it.
 3. Run `npm run dev` and open `http://localhost:8080`. The example room can be edited before cloud configuration.
 4. Run `npm run doctor` to see which configuration groups are missing. A “present” result checks values, not provider permissions.

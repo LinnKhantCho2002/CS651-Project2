@@ -12,7 +12,10 @@ flowchart LR
   API -->|create / poll / list / image bytes / delete| Picker[Google Photos Picker]
   API --> Store[Ephemeral per-user token/session store]
   API --> Gemini[Vertex Gemini photo and audio analysis]
-  API -. later .-> ADK[Requirements / Layout / Explanation agents]
+  API --> Requirements[ADK requirements agent]
+  Requirements --> Firestore
+  Requirements -. contract .-> Layout[Layout agent]
+  Requirements -. contract .-> Explanation[Explanation agent]
   API --> Firestore[Owned projects, original analyses and corrections]
 ```
 
@@ -31,7 +34,26 @@ The current root `npm` workspaces provide separate frontend/backend packages wit
 | Telemetry | GA4 client/server events, authenticated frontend-error intake, Cloud Logging | No raw photos/audio/tokens; define completion/save/repeat-use denominators before collection |
 | Admin | Optional protected UI and customer route if instructor scope requires it | Verified custom claim; server secrets; no plaintext credential form in frontend |
 
-GenAI SDK/model and Firestore are now implemented after billing, IAM, API and live-service checks. ADK planning remains deferred and returns authenticated 501 responses. Analysis limits bound provider usage; no model credentials are included in the browser. Server-to-server GA4 delivery additionally requires the private Measurement Protocol secret; see the current integration evidence for configuration blockers.
+GenAI SDK/model and Firestore are implemented after billing, IAM, API and live-service checks. The Issue #41 requirements agent is implemented under `agents/requirements_agent`. It accepts the reviewed project contract, emits a versioned requirements object with source paths, and refuses to produce a ready plan when inputs are missing, unconfirmed, or contradictory. The optional live ADK adapter is kept separate from the offline normalizer so fixture verification never needs credentials. Persist its result as the project's optional `requirements` field; the existing authenticated project read then exposes the same contract to later agents. Analysis limits bound provider usage; no model credentials are included in the browser.
+
+### Requirements agent contract
+
+Input is the saved project's reviewed `review` object: reviewed inventory/photo observations, confirmed geometry, and the reviewed voice brief. Output is:
+
+```json
+{
+  "version": 1,
+  "status": "ready | needs_resolution",
+  "constraints": [{"id": "...", "statement": "...", "sourcePaths": ["review.geometry.width"]}],
+  "mustHaves": [{"id": "...", "statement": "...", "sourcePaths": ["review.audio.goals[0]"]}],
+  "preferences": [{"id": "...", "statement": "...", "sourcePaths": ["review.audio.priorities[0]"]}],
+  "conflicts": [{"id": "...", "message": "...", "sourcePaths": ["..."], "resolution": "user_review_required"}]
+}
+```
+
+Run the independent normal and contradictory fixtures with the commands in `agents/requirements_agent/README.md`. The contradictory case must remain `needs_resolution`; downstream agents must not silently continue from it.
+
+For a saved authenticated project, the workspace's **Generate requirements** action calls `POST /api/projects/:id/requirements`. The backend loads the project through the owner-scoped project store, sends that reviewed project to the runner, validates the versioned result, and saves it back in the same project. The Docker runtime includes Python for this runner. A `needs_resolution` result is still saved for user review, but downstream layout work must not treat it as ready.
 
 ## Deployment/storage boundary
 

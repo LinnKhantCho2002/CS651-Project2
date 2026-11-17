@@ -5,7 +5,7 @@ import {ApiError} from '../errors.js';
 import {metadataSchema, projectSchema, validate} from '../schemas.js';
 import {validateAudio} from '../services/media.js';
 
-export function workspaceRoutes({config, photos, store, model, telemetry, readAudio = validateAudio}) {
+export function workspaceRoutes({config, photos, store, model, telemetry, requirementsAgent, readAudio = validateAudio}) {
   const router = Router(); let active = false;
   // Authentication runs before multipart parsing; only one bounded upload is active.
   const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 12000, parts: 2}}).single('audio');
@@ -53,6 +53,15 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
   router.get('/projects/:id', async (req, res) => {
     const project = await store.get(req.user.uid, req.params.id);
     await telemetry.event('project_opened', telemetry.context(req)); res.json({project});
+  });
+  router.post('/projects/:id/requirements', async (req, res) => {
+    const existing = await store.get(req.user.uid, req.params.id);
+    if (!existing.review) throw new ApiError(422, 'REVIEW_REQUIRED', 'Review the room analysis before generating requirements.');
+    const requirements = await requirementsAgent.run(existing);
+    const {id, updatedAt, ...body} = existing;
+    const project = await store.save(req.user.uid, id, {...body, requirements});
+    await telemetry.event('requirements_generated', telemetry.context(req), {status: requirements.status});
+    res.json({project});
   });
   for (const method of ['post', 'patch']) router[method](method === 'post' ? '/projects' : '/projects/:id', async (req, res) => {
     const body = validate(projectSchema, req.body);

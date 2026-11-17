@@ -1,0 +1,30 @@
+{
+  "id": "room-demo",
+  "review": {
+    "analysisId": "analysis-demo",
+    "inventory": [
+      {
+        "id": "desk",
+        "name": "Desk",
+        "observation": "Wooden desk near the window",
+        "sourcePhotoIds": ["photo-1"],
+        "uncertainty": "",
+        "dimensions": {"width": 1.4, "depth": 0.7, "confirmed": true}
+      }
+    ],
+    "audio": {
+      "transcript": "Keep the desk and make a clear path to the door.",
+      "goals": ["Create a clear path to the door"],
+      "retain": ["Keep the desk"],
+      "changes": [],
+      "priorities": ["Open walking space"],
+      "measurements": []
+    },
+    "geometry": {
+      "width": 4,
+      "depth": 3.5,
+      "confirmed": true,
+      "door": {"x": 0, "y": 2.6, "width": 0.9, "depth": 0.9, "confirmed": true}
+    }
+  }
+}

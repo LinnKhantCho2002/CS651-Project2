@@ -32,6 +32,19 @@ function readVoice(value) {
   if (!object(value) || !text(value.transcript) || !voiceKeys.every(key => strings(value[key]))) throw invalid();
   return {transcript: value.transcript, ...Object.fromEntries(voiceKeys.map(key => [key, value[key]]))};
 }
+function readRequirements(value) {
+  if (!object(value) || value.version !== 1 || !['ready', 'needs_resolution'].includes(value.status)) throw invalid();
+  const readItems = (items, conflict = false) => {
+    if (!Array.isArray(items) || items.length > 100) throw invalid();
+    return items.map(item => {
+      if (!object(item) || !text(item.id) || !item.id || !text(conflict ? item.message : item.statement) || !strings(item.sourcePaths) || !item.sourcePaths.length) throw invalid();
+      return conflict ? {id: item.id, message: item.message, sourcePaths: [...item.sourcePaths], resolution: item.resolution} : {id: item.id, statement: item.statement, sourcePaths: [...item.sourcePaths]};
+    });
+  };
+  const conflicts = readItems(value.conflicts, true);
+  if (!conflicts.every(item => item.resolution === 'user_review_required') || (value.status === 'ready' && conflicts.length)) throw invalid();
+  return {version: 1, status: value.status, constraints: readItems(value.constraints), mustHaves: readItems(value.mustHaves), preferences: readItems(value.preferences), conflicts};
+}
 
 // Validate response boundaries before displaying or loading a server-supplied layout.
 export function readAnalysis(value) {
@@ -80,7 +93,8 @@ export function readProject(value) {
       startingRoom: {width: source.startingRoom.width, depth: source.startingRoom.depth}, startingItems,
       photoPlacementCount: source.photoPlacementCount, estimatedSizeCount: source.estimatedSizeCount, reviewSignature: layoutSignature(review)};
   }
-  return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, ...(layout ? {layout} : {}), updatedAt: value.updatedAt};
+  const requirements = value.requirements == null ? null : readRequirements(value.requirements);
+  return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, ...(layout ? {layout} : {}), ...(requirements ? {requirements} : {}), updatedAt: value.updatedAt};
 }
 
 // Request injection is used by isolated tests only; production always uses Firebase.
@@ -97,6 +111,10 @@ export function createWorkspaceApi(request = apiRequest) {
     }
   }
   return {
+    async generateRequirements(id, signal) {
+      const response = await call(`/api/projects/${segment(id)}/requirements`, {method: 'POST', signal});
+      return readProject(response.project);
+    },
     async analyze({photos, recording, signal, onStatus = () => {}}) {
       if (!photos?.sessionId || !photos.items?.length || !recording?.blob?.size) throw new Error('Choose room photos and record a fresh voice brief first.');
       if (recording.durationMs < mediaLimits.minDurationMs || recording.durationMs > mediaLimits.maxDurationMs || recording.blob.size > mediaLimits.maxAudioBytes) throw new Error('Record a brief between 1 second and 2 minutes, under 10 MB.');

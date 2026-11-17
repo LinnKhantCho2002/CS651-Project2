@@ -9,7 +9,8 @@ import {GeminiService} from '../src/services/gemini.js';
 import {ApiError} from '../src/errors.js';
 const voice = {transcript: 'Keep the desk.', goals: ['More space'], retain: ['Desk'], changes: [], priorities: [], measurements: []};
 const photo = {furniture: [{id: 'desk', name: 'Desk', observation: 'Wooden desk', uncertainty: '', sourcePhotoIds: ['p1']}], uncertainties: []};
-const draft = {name: 'Test room', room: {width: 4, depth: 4}, items: [{id: 'desk', name: 'Desk', x: 1, y: 1, width: 1, depth: .5, angle: 0, color: '#123456'}], review: null};
+const requirements = {version: 1, status: 'ready', constraints: [{id: 'room-width', statement: 'Room width is 4 m.', sourcePaths: ['review.geometry.width']}], mustHaves: [{id: 'desk', statement: 'Retain the desk.', sourcePaths: ['review.audio.retain[0]']}], preferences: [], conflicts: []};
+const draft = {name: 'Test room', room: {width: 4, depth: 4}, items: [{id: 'desk', name: 'Desk', x: 1, y: 1, width: 1, depth: .5, angle: 0, color: '#123456'}], review: null, requirements};
 async function fixture(t, overrides = {}) {
   const calls = [], rows = new Map();
   const store = {
@@ -37,11 +38,24 @@ test('project API validates strict payloads and passes only verified identity to
   const {request} = await fixture(t);
   let response = await request('/projects', json({...draft, uid: 'bob'})); assert.equal(response.status, 400);
   response = await request('/projects', json(draft)); assert.equal(response.status, 201); const {project} = await response.json();
+  assert.deepEqual(project.requirements, requirements);
   assert.equal((await request(`/projects/${project.id}`, {}, 'bob')).status, 404);
   assert.deepEqual((await (await request('/projects', {}, 'bob')).json()).projects, []);
   assert.equal((await request(`/projects/${project.id}`, {method: 'DELETE'}, 'bob')).status, 404);
   assert.equal((await request(`/projects/${project.id}`, {method: 'DELETE'})).status, 204);
   assert.equal((await request(`/projects/${project.id}`)).status, 404);
+});
+test('requirements action reads the saved reviewed project and persists the agent result', async t => {
+  const reviewed = {...draft, review: {analysisId: 'analysis-reviewed', inventory: [{id: 'desk', name: 'Desk', observation: 'By the window', sourcePhotoIds: ['p1'], uncertainty: ''}], audio: voice, geometry: {width: 4, depth: 4, confirmed: true, door: {x: 0, y: 0, width: 1, depth: 1, confirmed: true}}}};
+  const generated = {version: 1, status: 'ready', constraints: [{id: 'room-width', statement: 'Room width is 4 m.', sourcePaths: ['review.geometry.width']}], mustHaves: [], preferences: [], conflicts: []};
+  let received;
+  const {request} = await fixture(t, {requirementsAgent: {run: async project => {received = project; return generated;}}});
+  const created = await (await request('/projects', json(reviewed))).json();
+  const response = await request(`/projects/${created.project.id}/requirements`, {method: 'POST'});
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(received.review.analysisId, 'analysis-reviewed');
+  assert.deepEqual(result.project.requirements, generated);
 });
 test('analysis retrieves owned photo bytes and voice, persists structured results and rejects forged metadata before model calls', async t => {
   const {request, calls} = await fixture(t);

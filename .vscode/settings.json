@@ -1,0 +1,6 @@
+{
+  "terminal.integrated.defaultProfile.osx": "zsh",
+  "terminal.integrated.env.osx": {
+    "PATH": "${workspaceFolder}/.tools/node-v24.12.0-darwin-arm64/bin:${workspaceFolder}/.tools/ffmpeg:${env:PATH}"
+  }
+}

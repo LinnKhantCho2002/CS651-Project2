@@ -73,7 +73,7 @@ function Workspace(){
  const[room,setRoom]=useState({...initialRoom}),[originalRoom,setOriginalRoom]=useState({...initialRoom}),[items,setItems]=useState(clone(initialItems)),[original,setOriginal]=useState(clone(initialItems)),[selected,setSelected]=useState('side'),[mode,setMode]=useState('edit'),[saved,setSaved]=useState(null),[notice,setNotice]=useState(''),[view,setView]=useState(location.hash==='#saved'?'saved':'editor');
  const [photos,setPhotos]=useState(null),[recording,setRecording]=useState(null),[inputEpoch,setInputEpoch]=useState(0);
  const [analysis,setAnalysis]=useState(null),[review,setReview]=useState(null),[progress,setProgress]=useState(''),[analysisError,setAnalysisError]=useState('');
- const [projectName,setProjectName]=useState(''),[revision,setRevision]=useState(0),[savedRevision,setSavedRevision]=useState(0);
+ const [projectName,setProjectName]=useState(''),[requirements,setRequirements]=useState(null),[revision,setRevision]=useState(0),[savedRevision,setSavedRevision]=useState(0);
  const [layoutContext,setLayoutContext]=useState(null);
  const [preserveExistingLayout,setPreserveExistingLayout]=useState(false);
  const layoutStale=!!layoutContext&&layoutContext.reviewSignature!==layoutSignature(review);
@@ -121,13 +121,13 @@ function Workspace(){
    // becomes mandatory only after the user explicitly builds a new estimate.
    setPreserveExistingLayout(!!(project?.id&&project.review&&!project.layout));
    setSelected(nextItems.some(i=>i.id==='side')?'side':nextItems[0].id);setMode('edit');setSaved(null);setNotice('');
-   setProjectName(project?.name||'');setReview(project?.review||null);setRevision(0);setSavedRevision(0);location.hash='editor';
+   setProjectName(project?.name||'');setReview(project?.review||null);setRequirements(project?.requirements||null);setRevision(0);setSavedRevision(0);location.hash='editor';
  }
  function getDraft() {
    const problem=reviewProblem(review);if(problem)throw new Error(problem);
    if(review&&!layoutContext&&!preserveExistingLayout)throw new Error('Build your editable layout before saving this project.');
    if(layoutStale)throw new Error('The review has changed. Update your editable layout before saving this project.');
-   return {revision,data:{room:{...room},items:clone(items),review,...(layoutContext?{layout:structuredClone(layoutContext)}:{})}};
+   return {revision,data:{room:{...room},items:clone(items),review,...(layoutContext?{layout:structuredClone(layoutContext)}:{}),...(requirements?{requirements:structuredClone(requirements)}:{})}};
  }
  return <><Navigation active="App"/><main className="container editor-app"><header className="editor-heading"><div><div className="eyebrow">ROOMWISE / ROOM PLANNER</div><h1>See your room from a new angle.</h1><p>Explore a room, move things around, and find an arrangement that feels right.</p></div><span className="demo-label">{projectName||(layoutContext?'Your room':'Example room')}</span></header><SessionBar/><PhotoImportPanel key={inputEpoch} onSelectionChange={setPhotos} disabled={!!progress}/>
  {user&&<><VoiceBriefRecorder key={inputEpoch} onChange={setRecording} disabled={!!progress}/>
@@ -139,7 +139,7 @@ function Workspace(){
  <div className="editor-workspace"><section className="panel canvas-panel" id="room-canvas-section"><div className="canvas-toolbar"><div><div className="eyebrow">02 / REARRANGE WHAT YOU OWN</div><h2>{editable?'Your layout':layoutContext?'Starting estimate':'Original layout'}</h2></div><div className="comparison-switch"><button aria-pressed={!editable} onClick={()=>setMode('original')}>{layoutContext?'Starting estimate':'Original'}</button><button aria-pressed={editable} onClick={()=>setMode('edit')}>Your layout</button></div></div><RoomCanvas items={shown} room={shownRoom} door={layoutContext?.door} example={!layoutContext} selected={selected} onSelect={setSelected} onMove={update} editable={editable}/><p className="diagram-caption">Drag furniture to move it · tap to select · arrow keys move 10 cm · dimensions are approximate</p><div className="furniture-picker" aria-label="Choose furniture">{shown.map(i=><button key={i.id} aria-pressed={selected===i.id} onClick={()=>setSelected(i.id)}>{i.name}</button>)}</div><div className="layout-check" role="status"><strong>{warnings.length?`${warnings.length} layout check${warnings.length===1?'':'s'} to review`:'No furniture overlaps or door-area conflicts detected'}</strong>{warnings.length?<ul>{warnings.map(w=><li key={w}>{w}</li>)}</ul>:<p>These checks use simple rectangular footprints. Check walking space and fit in the real room.</p>}</div></section><MeasurementPanel item={item} room={shownRoom} editable={editable} photoLayout={!!layoutContext} sofaWidth={!layoutContext?shown.find(i=>i.id==='sofa')?.width:null} onUpdate={patch=>update(selected,patch)} onRoom={resize} onCalibrate={calibrate}/></div>
  <section className="editor-actions"><div><div className="eyebrow">03 / KEEP THE PLAN THAT WORKS</div><p>{changed} furniture piece{changed===1?'':'s'} changed · existing furniture retained</p></div><div className="action-buttons">{!layoutContext&&<button className="btn btn-outline-primary" disabled={!items.some(i=>i.id==='side')} onClick={suggest}>Try a clearer doorway</button>}<button className="btn btn-light" onClick={reset}>Reset layout</button><button className="btn btn-primary" disabled={!editable||!!progress||layoutStale} onClick={()=>{setSaved({name:projectName,room:{...room},items:clone(items),preserveExistingLayout,review:review?structuredClone(review):null,...(layoutContext?{layout:structuredClone(layoutContext)}:{})});setNotice('Layout saved. Open My saved layout to review it.')}}>Save layout</button></div></section><p className="editor-notice" role="status">{notice}</p>
  </>}
- {user&&<ProjectHistory getDraft={getDraft} onOpen={loadProject} onNew={()=>loadProject(null)} onSaved={(savedAt,project)=>{setSavedRevision(savedAt);setProjectName(project.name)}} dirty={revision!==savedRevision} disabled={!!progress}/>}
+ {user&&<ProjectHistory getDraft={getDraft} onOpen={loadProject} onNew={()=>loadProject(null)} onSaved={(savedAt,project)=>{setSavedRevision(savedAt);setProjectName(project.name)}} onRequirements={project=>{setRequirements(project.requirements||null);setSavedRevision(revision)}} dirty={revision!==savedRevision} disabled={!!progress}/>}
  <p className="app-note">Confirm dimensions before moving furniture. Save layout keeps a preview in this tab. {user?'Use Save project to keep the room and reviewed information in your account.':'Sign in to record a voice brief and manage projects.'}</p></main><Footer/></>;
 }
 function ApiStatus(){

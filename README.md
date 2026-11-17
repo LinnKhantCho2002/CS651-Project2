@@ -46,6 +46,7 @@ npm start      # Serve the built application without file watchers
 | `backend/src/services/gemini.js`, `media.js` | Actual photo/audio inference and encoded recording validation |
 | `backend/src/routes/workspace.js` | Authenticated media and project HTTP routes |
 | `backend/src/services/telemetry.js`, `frontend/src/telemetry.js` | GA4 instrumentation and privacy-safe logging |
+| `agents/requirements_agent/` | Issue #41 ADK requirements contract, offline fixtures, and optional live ADK adapter |
 | `backend/test/` | Authentication, ownership, OAuth state, polling, image limits, and error checks |
 | `scripts/doctor.mjs` | Configuration readiness check |
 | `Dockerfile` | Manual build/deployment foundation; no automatic pipeline |
@@ -62,7 +63,7 @@ OAuth remains in **Testing**. The education and personal test accounts are enrol
 
 The frontend was copied from [CS651-Project1-Part3](https://github.com/LinnKhantCho2002/CS651-Project1-Part3), commit `62cbaa9219ada695c1e22488b97cb237e9cc9e82`. The original room canvas, furniture controls, measurement panel, shared components, static content, and assets are retained. The guest credential form is replaced with Firebase sign-in. The original source README and asset attribution are retained in [project1-source.md](docs/project1-source.md). Project 1 descends from Sean Farmer's Launchpad starter.
 
-The Sprint 2 integration adds fresh voice capture, actual Gemini photo/audio analysis, reviewed corrections and account-owned Firestore CRUD alongside the original editor. [Current API](docs/api.md#sprint-2-implemented-contract), [Sprint 2 verification](docs/sprint-2.md), and [required wiki source pages](docs/wiki/README.md) distinguish implementation from remaining live-user, Analytics-console and documentation-access gates. ADK planning remains deferred.
+The Sprint 2 integration adds fresh voice capture, actual Gemini photo/audio analysis, reviewed corrections and account-owned Firestore CRUD alongside the original editor. [Current API](docs/api.md#sprint-2-implemented-contract), [Sprint 2 verification](docs/sprint-2.md), and [required wiki source pages](docs/wiki/README.md) distinguish implementation from remaining live-user, Analytics-console and documentation-access gates. Issue #41 adds the requirements-agent contract under [agents/requirements_agent](agents/requirements_agent/README.md); layout and explanation agents consume its persisted `requirements` output later.
 
 Photo tokens and Picker sessions currently live in process memory. They expire on restart and are unsuitable for multiple backend instances. Do not treat this as durable storage or a production deployment. Credentials, OAuth tokens, raw media, and local environment files must stay out of Git and logs.
 
