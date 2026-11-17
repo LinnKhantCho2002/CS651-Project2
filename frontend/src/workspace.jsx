@@ -88,6 +88,16 @@ function Workspace(){
  function reset(){
    setRoom({...originalRoom});
    setItems(clone(original));
+   const reviewBelongsToLayout = !review || !layoutContext || review.analysisId === layoutContext.analysisId;
+   if (layoutContext && !reviewBelongsToLayout) {
+     // The canvas can be reset independently, but a newer analysis owns its
+     // measurements. Do not replace those measurements with the old layout's
+     // geometry or confirmation state.
+     setMode('edit');
+     setNotice('Restored the starting layout. The newer room review was kept for review.');
+     markDirty();
+     return;
+   }
    const sameDoor = review && layoutContext && ['x', 'y', 'width', 'depth'].every(key => review.geometry.door[key] === layoutContext.door[key]) && review.geometry.door.confirmed;
    const keptDoorwayEdit = !!(review && layoutContext && !sameDoor);
    if (layoutContext) {
