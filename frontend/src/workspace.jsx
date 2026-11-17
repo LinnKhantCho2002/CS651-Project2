@@ -1,5 +1,5 @@
 import {reportFailure} from './telemetry.js';
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useRef,useState,useId} from 'react';
 import {createRoot} from 'react-dom/client';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
 import {Navigation,Footer} from './components.jsx';
@@ -9,6 +9,7 @@ import {VoiceBriefRecorder} from './VoiceBriefRecorder.jsx';
 import {AnalysisReviewPanel, reviewProblem, startReview} from './AnalysisReviewPanel.jsx';
 import {ProjectHistory} from './ProjectHistory.jsx';
 import {workspaceApi} from './workspace-api.js';
+import {buildRoomLayout, layoutSignature, checkRoomLayout, clampItem, footprint, round} from './room-layout.js';
 
 const initialRoom={width:4.8,depth:4};
 const initialItems=[
@@ -21,56 +22,51 @@ const initialItems=[
  {id:'shelf',name:'Shelf',x:4.35,y:1.25,width:1.2,depth:.3,angle:90,color:'#c5ac8b'}
 ];
 const clone=items=>items.map(i=>({...i}));
-const size=i=>i.angle%180?[i.depth,i.width]:[i.width,i.depth];
-const round=n=>Math.round(n*100)/100;
-const clamp=(item,room)=>{const[w,d]=size(item);return {...item,x:round(Math.max(0,Math.min(room.width-w,item.x))),y:round(Math.max(0,Math.min(room.depth-d,item.y)))};};
-const intersects=(a,b)=>a.x<b.x+b.width-.005&&a.x+a.width>b.x+.005&&a.y<b.y+b.depth-.005&&a.y+a.depth>b.y+.005;
-function checkLayout(items,room){
- const boxes=items.map(i=>{const[w,d]=size(i);return{...i,width:w,depth:d}});const warnings=[];
- for(let a=0;a<boxes.length;a++)for(let b=a+1;b<boxes.length;b++)if(intersects(boxes[a],boxes[b]))warnings.push(`${boxes[a].name} overlaps ${boxes[b].name.toLowerCase()}.`);
- for(const i of boxes){if(intersects(i,{x:.4,y:room.depth-.9,width:.9,depth:.9}))warnings.push(`${i.name} is in the door swing area.`);if(i.width>room.width||i.depth>room.depth)warnings.push(`${i.name} is larger than the room.`)}
- return warnings;
-}
+const size=item=>{const box=footprint(item);return[box.width,box.depth]};
+const clamp=clampItem;
+const exampleDoor=room=>({x:.4,y:room.depth-.9,width:.9,depth:.9});
 function NumericField({label,value,onChange,min=.2,max=8,disabled=false}){
  const[draft,setDraft]=useState(String(value));useEffect(()=>setDraft(String(value)),[value]);
  return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" step="0.05" min={min} max={max} value={draft} disabled={disabled} onBlur={()=>{const n=Number(draft);if(!draft||!Number.isFinite(n)||n<min||n>max)setDraft(String(value))}} onChange={e=>{setDraft(e.target.value);const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=min&&n<=max)onChange(round(n))}}/></label>;
 }
 function FurnitureItem({item,selected,editable,onSelect,onMove,room,svgRef}){
  const drag=useRef(null);const[w,d]=size(item);const scale=100;
+ const label=item.id==='deskchair'?'Chair':item.name,labelLimit=Math.max(3,Math.floor(w*scale/5));
  function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(svgRef.current.getScreenCTM().inverse())}
  function start(e){onSelect(item.id);if(!editable)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={point:point(e),x:item.x,y:item.y};}
  function move(e){if(!drag.current)return;const p=point(e),s=drag.current;onMove(item.id,{x:s.x+(p.x-s.point.x)/scale,y:s.y+(p.y-s.point.y)/scale})}
  return <g transform={`translate(${40+item.x*scale} ${40+item.y*scale})`} className={'furniture '+(selected?'chosen':'')} role="button" tabIndex="0" aria-label={'Select '+item.name.toLowerCase()} aria-pressed={selected} data-item={item.id} data-x={item.x} data-y={item.y} onPointerDown={start} onPointerMove={move} onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null} onLostPointerCapture={()=>drag.current=null} onClick={()=>onSelect(item.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.id)}if(editable&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();onMove(item.id,{x:item.x+(e.key==='ArrowRight'?.1:e.key==='ArrowLeft'?-.1:0),y:item.y+(e.key==='ArrowDown'?.1:e.key==='ArrowUp'?-.1:0)})}}}>
- <rect width={w*scale} height={d*scale} rx={item.id==='coffee'?10:5} fill={item.color} stroke={selected?'#233c32':'#ffffff'} strokeWidth={selected?3:1}/>
- {item.id==='sofa'&&<><rect x="7" y="8" width={w*scale-14} height={d*scale/2-12} rx="4" fill="#a4b39c"/><rect x="7" y={d*scale/2+3} width={w*scale-14} height={d*scale/2-11} rx="4" fill="#a4b39c"/></>}
+ <title>{item.name}</title><rect width={w*scale} height={d*scale} rx={item.id==='coffee'?10:5} fill={item.color} stroke={selected?'#233c32':'#ffffff'} strokeWidth={selected?3:1}/>
+ {item.id==='sofa'&&w>.3&&d>.3&&<><rect x="7" y="8" width={w*scale-14} height={d*scale/2-12} rx="4" fill="#a4b39c"/><rect x="7" y={d*scale/2+3} width={w*scale-14} height={d*scale/2-11} rx="4" fill="#a4b39c"/></>}
  {item.id==='desk'&&<rect x={w*scale*.25} y={d*scale*.23} width={w*scale*.48} height={d*scale*.4} rx="2" fill="#365b49"/>}
  {item.id==='shelf'&&[.25,.5,.75].map(p=><path key={p} d={item.angle%180?`M2 ${d*scale*p}H${w*scale-2}`:`M${w*scale*p} 2V${d*scale-2}`} stroke="#8f7756" strokeWidth="2"/>)}
- <text x={w*scale/2} y={d*scale/2+4} textAnchor="middle" className="furniture-label">{item.id==='deskchair'?'Chair':item.name}</text>
+ <text x={w*scale/2} y={d*scale/2+4} textAnchor="middle" className="furniture-label">{label.length>labelLimit?label.slice(0,labelLimit-1)+'…':label}</text>
  </g>;
 }
-function RoomCanvas({items,room,selected,onSelect=()=>{},onMove=()=>{},editable=true,label}){
- const svgRef=useRef(null),W=room.width*100,D=room.depth*100;
+function RoomCanvas({items,room,door,example=false,selected,onSelect=()=>{},onMove=()=>{},editable=true,label}){
+ const svgRef=useRef(null),gridId='room-grid-'+useId().replace(/:/g,''),W=room.width*100,D=room.depth*100;
  return <svg ref={svgRef} className={'editor-canvas '+(!editable?'readonly':'')} viewBox={`0 0 ${W+80} ${D+90}`} role="group" aria-label={label||(editable?'Editable top-down room plan':'Original top-down room plan')}>
- <defs><pattern id="room-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#e9e8de" strokeWidth=".5"/></pattern></defs>
- <rect width={W+80} height={D+90} rx="12" fill="#f2f3eb"/><rect x="40" y="40" width={W} height={D} fill="#fcfbf5"/><rect x="40" y="40" width={W} height={D} fill="url(#room-grid)"/>
- <rect x={40+W*.32} y={40+D*.27} width={W*.4} height={D*.42} rx="8" fill="#e6d8c1" opacity=".8"/>
+ <defs><pattern id={gridId} width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#e9e8de" strokeWidth=".5"/></pattern></defs>
+ <rect width={W+80} height={D+90} rx="12" fill="#f2f3eb"/><rect x="40" y="40" width={W} height={D} fill="#fcfbf5"/><rect x="40" y="40" width={W} height={D} fill={`url(#${gridId})`}/>
+ {example&&<rect x={40+W*.32} y={40+D*.27} width={W*.4} height={D*.42} rx="8" fill="#e6d8c1" opacity=".8"/>}
  <rect x="40" y="40" width={W} height={D} fill="none" stroke="#65765e" strokeWidth="5"/>
- <path d={`M${40+W*.35} 40H${40+W*.65}`} stroke="#a8c6c0" strokeWidth="9"/><text x={40+W/2} y="25" textAnchor="middle" className="editor-ruler">Window · fixed</text>
+ {example&&<><path d={`M${40+W*.35} 40H${40+W*.65}`} stroke="#a8c6c0" strokeWidth="9"/><text x={40+W/2} y="25" textAnchor="middle" className="editor-ruler">Window · fixed</text>
  <rect x="80" y={D+36} width="90" height="9" fill="#f2f3eb"/><path d={`M80 ${D+40}V${D-50}A90 90 0 0 1 170 ${D+40}`} fill="#f6dbc3" fillOpacity=".3" stroke="#b98c6b" strokeDasharray="4 4" strokeWidth="1.5"/>
  <text x="125" y={D+68} textAnchor="middle" className="editor-ruler">Door · fixed</text>
- <circle cx={W+10} cy="76" r="14" fill="#80946f"/><circle cx={W+2} cy="70" r="10" fill="#9cac84"/>
- <text transform={`translate(20 ${40+D/2}) rotate(-90)`} textAnchor="middle" className="editor-ruler">{room.depth.toFixed(2)} m · approximate</text>
+ <circle cx={W+10} cy="76" r="14" fill="#80946f"/><circle cx={W+2} cy="70" r="10" fill="#9cac84"/></>}
+ {!example&&door&&<g aria-label="Confirmed doorway clearance"><rect x={40+door.x*100} y={40+door.y*100} width={door.width*100} height={door.depth*100} fill="#f6dbc3" fillOpacity=".5" stroke="#b98c6b" strokeDasharray="4 4" strokeWidth="1.5"/><text x={40+(door.x+door.width/2)*100} y={40+(door.y+door.depth/2)*100} textAnchor="middle" className="editor-ruler">Door area</text></g>}
+ <text transform={`translate(20 ${40+D/2}) rotate(-90)`} textAnchor="middle" className="editor-ruler">{room.depth.toFixed(2)} m{example?' · approximate':''}</text>
  <text x={40+W*.74} y={D+70} textAnchor="middle" className="editor-ruler">{room.width.toFixed(2)} m wide</text>
  {items.map(i=><FurnitureItem key={i.id} item={i} selected={selected===i.id} editable={editable} room={room} svgRef={svgRef} onSelect={onSelect} onMove={onMove}/>)}
  </svg>;
 }
-function MeasurementPanel({item,room,onUpdate,onRoom,onCalibrate,sofaWidth,editable}){
- return <aside className="panel measurement-panel"><div className="eyebrow">SELECTED FURNITURE</div><h2>{item.name}</h2><p className="small muted">{editable?'Drag it in the plan, use arrow keys, or adjust it here.':'Switch to Your layout to make changes.'}</p><div className="dimension-grid"><NumericField label="Width (m)" value={item.width} max={5} disabled={!editable} onChange={width=>onUpdate({width})}/><NumericField label="Depth (m)" value={item.depth} max={5} disabled={!editable} onChange={depth=>onUpdate({depth})}/></div><p className="position-readout">Position: X {item.x.toFixed(2)} m · Y {item.y.toFixed(2)} m</p><div className="nudge-controls" aria-label="Move selected furniture"><button aria-label="Move left" disabled={!editable} onClick={()=>onUpdate({x:item.x-.1})}>←</button><button aria-label="Move up" disabled={!editable} onClick={()=>onUpdate({y:item.y-.1})}>↑</button><button aria-label="Move down" disabled={!editable} onClick={()=>onUpdate({y:item.y+.1})}>↓</button><button aria-label="Move right" disabled={!editable} onClick={()=>onUpdate({x:item.x+.1})}>→</button></div><button className="btn btn-outline-primary w-100 mt-3" disabled={!editable} onClick={()=>onUpdate({angle:(item.angle+90)%180})}>Rotate 90°</button>
- <hr/><div className="eyebrow">CONFIRM THE SCALE</div><p className="small muted mt-2">Start with estimated dimensions. Enter a sofa measurement you know to set the scale.</p>{sofaWidth!=null&&<NumericField label="Known sofa width (m)" value={sofaWidth} min={1.2} max={3} disabled={!editable} onChange={onCalibrate}/>}<div className="dimension-grid mt-3"><NumericField label="Room width (m)" value={room.width} min={2} max={8} disabled={!editable} onChange={width=>onRoom({width})}/><NumericField label="Room depth (m)" value={room.depth} min={2} max={8} disabled={!editable} onChange={depth=>onRoom({depth})}/></div><p className="small muted mt-2 mb-0">Confirm actual sizes and clearances before moving furniture.</p></aside>;
+function MeasurementPanel({item,room,onUpdate,onRoom,onCalibrate,sofaWidth,editable,photoLayout=false}){
+ return <aside className="panel measurement-panel"><div className="eyebrow">SELECTED FURNITURE</div><h2>{item.name}</h2><p className="small muted">{editable?'Drag it in the plan, use arrow keys, or adjust it here.':'Switch to Your layout to make changes.'}</p><div className="dimension-grid"><NumericField label="Width (m)" value={item.width} min={.01} max={20} disabled={!editable} onChange={width=>onUpdate({width})}/><NumericField label="Depth (m)" value={item.depth} min={.01} max={20} disabled={!editable} onChange={depth=>onUpdate({depth})}/></div><p className="position-readout">Position: X {item.x.toFixed(2)} m · Y {item.y.toFixed(2)} m</p><div className="nudge-controls" aria-label="Move selected furniture"><button aria-label="Move left" disabled={!editable} onClick={()=>onUpdate({x:item.x-.1})}>←</button><button aria-label="Move up" disabled={!editable} onClick={()=>onUpdate({y:item.y-.1})}>↑</button><button aria-label="Move down" disabled={!editable} onClick={()=>onUpdate({y:item.y+.1})}>↓</button><button aria-label="Move right" disabled={!editable} onClick={()=>onUpdate({x:item.x+.1})}>→</button></div><button className="btn btn-outline-primary w-100 mt-3" disabled={!editable} onClick={()=>onUpdate({angle:(item.angle+90)%180})}>Rotate 90°</button>
+ <hr/><div className="eyebrow">{photoLayout?'ROOM MEASUREMENTS':'CONFIRM THE SCALE'}</div><p className="small muted mt-2">{photoLayout?'Check furniture sizes against your measurements. Room size changes update the review. Reconfirm those dimensions before rebuilding the starting estimate.':'Start with estimated dimensions. Enter a sofa measurement you know to set the scale.'}</p>{sofaWidth!=null&&<NumericField label="Known sofa width (m)" value={sofaWidth} min={1.2} max={3} disabled={!editable} onChange={onCalibrate}/>}<div className="dimension-grid mt-3"><NumericField label="Room width (m)" value={room.width} min={.2} max={20} disabled={!editable} onChange={width=>onRoom({width})}/><NumericField label="Room depth (m)" value={room.depth} min={.2} max={20} disabled={!editable} onChange={depth=>onRoom({depth})}/></div><p className="small muted mt-2 mb-0">Confirm actual sizes and clearances before moving furniture.</p></aside>;
 }
 function SavedLayout({saved,onLoad}){
  if(!saved)return <section className="panel"><h2>Your next layout belongs here.</h2><p>Make a change in the editor, then save your layout.</p><a className="btn btn-primary" href="#editor">Open the editor →</a></section>;
- return <section className="panel saved-layout"><div><div className="eyebrow">SAVED IN THIS TAB</div><h2>Your room, arranged your way.</h2><p className="muted">{saved.room.width.toFixed(2)} × {saved.room.depth.toFixed(2)} m · approximate dimensions</p><button className="btn btn-primary" onClick={onLoad}>Continue editing</button><ul className="saved-dimensions">{saved.items.map(i=><li key={i.id}><strong>{i.name}</strong><span>{i.width.toFixed(2)} × {i.depth.toFixed(2)} m · {i.angle}°</span></li>)}</ul></div><RoomCanvas items={saved.items} room={saved.room} editable={false} label="Saved top-down room plan"/></section>;
+ return <section className="panel saved-layout"><div><div className="eyebrow">SAVED IN THIS TAB</div><h2>Your room, arranged your way.</h2><p className="muted">{saved.room.width.toFixed(2)} × {saved.room.depth.toFixed(2)} m · approximate dimensions</p><button className="btn btn-primary" onClick={onLoad}>Continue editing</button><ul className="saved-dimensions">{saved.items.map(i=><li key={i.id}><strong>{i.name}</strong><span>{i.width.toFixed(2)} × {i.depth.toFixed(2)} m · {i.angle}°</span></li>)}</ul></div><RoomCanvas items={saved.items} room={saved.room} door={saved.layout?.door} example={!saved.layout} editable={false} label="Saved top-down room plan"/></section>;
 }
 function Workspace(){
  const {user}=useSession();
@@ -78,13 +74,16 @@ function Workspace(){
  const [photos,setPhotos]=useState(null),[recording,setRecording]=useState(null),[inputEpoch,setInputEpoch]=useState(0);
  const [analysis,setAnalysis]=useState(null),[review,setReview]=useState(null),[progress,setProgress]=useState(''),[analysisError,setAnalysisError]=useState('');
  const [projectName,setProjectName]=useState(''),[revision,setRevision]=useState(0),[savedRevision,setSavedRevision]=useState(0);
+ const [layoutContext,setLayoutContext]=useState(null);
+ const [preserveExistingLayout,setPreserveExistingLayout]=useState(false);
+ const layoutStale=!!layoutContext&&layoutContext.reviewSignature!==layoutSignature(review);
  const analysisRequest=useRef(null);
  const markDirty=()=>setRevision(value=>value+1);
  useEffect(()=>{const change=()=>setView(location.hash==='#saved'?'saved':'editor');window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
  useEffect(()=>()=>analysisRequest.current?.abort(),[]);
- const editable=mode==='edit',shown=editable?items:original,shownRoom=editable?room:originalRoom,item=shown.find(i=>i.id===selected)||shown[0],warnings=checkLayout(shown,shownRoom),changed=items.filter((i,n)=>JSON.stringify(i)!==JSON.stringify(original[n])).length;
+ const editable=mode==='edit',shown=editable?items:original,shownRoom=editable?room:originalRoom,item=shown.find(i=>i.id===selected)||shown[0],warnings=checkRoomLayout(shown,shownRoom,layoutContext?.door||exampleDoor(shownRoom)),changed=items.filter((i,n)=>JSON.stringify(i)!==JSON.stringify(original[n])).length;
  function update(id,patch){setItems(old=>old.map(i=>i.id===id?clamp({...i,...patch},room):i));setNotice('');markDirty()}
- function resize(patch){const next={...room,...patch};setRoom(next);setOriginalRoom(next);setItems(old=>old.map(i=>clamp(i,next)));setOriginal(old=>old.map(i=>clamp(i,next)));setNotice('Room dimensions updated.');markDirty()}
+ function resize(patch){const next={...room,...patch};setRoom(next);setItems(old=>old.map(i=>clamp(i,next)));if(!layoutContext){setOriginalRoom(next);setOriginal(old=>old.map(i=>clamp(i,next)))}else{setReview(previous=>previous?{...previous,geometry:{...previous.geometry,...next,confirmed:false}}:previous)}setNotice('Room dimensions updated. Check doorway clearance and furniture sizes.');markDirty()}
  function calibrate(width){const sofa=items.find(i=>i.id==='sofa');if(!sofa)return;const ratio=width/sofa.width;const scale=list=>list.map(i=>({...i,x:round(i.x*ratio),y:round(i.y*ratio),width:round(i.width*ratio),depth:round(i.depth*ratio)}));setRoom(r=>({width:round(r.width*ratio),depth:round(r.depth*ratio)}));setOriginalRoom(r=>({width:round(r.width*ratio),depth:round(r.depth*ratio)}));setItems(scale);setOriginal(scale);setNotice('Floor plan rescaled using your sofa measurement.');markDirty()}
  function reset(){setRoom({...originalRoom});setItems(clone(original));setMode('edit');setNotice('Restored the starting layout.');markDirty()}
  function suggest(){setMode('edit');setItems(old=>old.map(i=>i.id==='side'?clamp({...i,x:1.12*room.width/4.8,y:.62*room.depth/4},room):i));setSelected('side');setNotice('Moved the side table out of the door area. Keep adjusting the layout to suit you.');markDirty()}
@@ -103,26 +102,42 @@ function Workspace(){
    } catch(error) {if(!request.signal.aborted){reportFailure('analysis',error);setAnalysisError(error.message);}}
    finally {if(analysisRequest.current===request){analysisRequest.current=null;setProgress('');}}
  }
+ function buildLayout() {
+   if((layoutContext||preserveExistingLayout)&&!window.confirm('Replace your current canvas edits with a new starting estimate from this review?'))return;
+   try {
+     const result=buildRoomLayout(review);
+     setRoom(result.room);setItems(result.items);setOriginalRoom({...result.room});setOriginal(clone(result.items));
+     setLayoutContext(result.layout);setPreserveExistingLayout(false);setSelected(result.items[0].id);setMode('edit');setSaved(null);location.hash='editor';setView('editor');
+     setNotice('Your photo-estimated room is ready. Check the placement and sizes, then drag furniture to edit.');markDirty();
+     requestAnimationFrame(()=>document.getElementById('room-canvas-section')?.scrollIntoView({behavior:'smooth',block:'start'}));
+   } catch(error) {reportFailure('workspace',error);setNotice(error.message);}
+ }
+ function loadSaved() {const snapshot=saved;loadProject(snapshot);setPreserveExistingLayout(!!snapshot.preserveExistingLayout);setSaved(snapshot);setNotice('Loaded your saved layout.');markDirty();}
  function loadProject(project) {
    cancelAnalysis();setAnalysisError('');setAnalysis(null);setPhotos(null);setRecording(null);setInputEpoch(value=>value+1);
    const nextRoom=project?.room||initialRoom,nextItems=project?.items||initialItems;
-   setRoom({...nextRoom});setOriginalRoom({...nextRoom});setItems(clone(nextItems));setOriginal(clone(nextItems));
+   setRoom({...nextRoom});setOriginalRoom({...project?.layout?.startingRoom||nextRoom});setItems(clone(nextItems));setOriginal(clone(project?.layout?.startingItems||nextItems));setLayoutContext(project?.layout?structuredClone(project.layout):null);
+   // Older account projects already contain a user-arranged canvas. Metadata
+   // becomes mandatory only after the user explicitly builds a new estimate.
+   setPreserveExistingLayout(!!(project?.id&&project.review&&!project.layout));
    setSelected(nextItems.some(i=>i.id==='side')?'side':nextItems[0].id);setMode('edit');setSaved(null);setNotice('');
    setProjectName(project?.name||'');setReview(project?.review||null);setRevision(0);setSavedRevision(0);location.hash='editor';
  }
  function getDraft() {
    const problem=reviewProblem(review);if(problem)throw new Error(problem);
-   return {revision,data:{room:{...room},items:clone(items),review}};
+   if(review&&!layoutContext&&!preserveExistingLayout)throw new Error('Build your editable layout before saving this project.');
+   if(layoutStale)throw new Error('The review has changed. Update your editable layout before saving this project.');
+   return {revision,data:{room:{...room},items:clone(items),review,...(layoutContext?{layout:structuredClone(layoutContext)}:{})}};
  }
- return <><Navigation active="App"/><main className="container editor-app"><header className="editor-heading"><div><div className="eyebrow">ROOMWISE / ROOM PLANNER</div><h1>See your room from a new angle.</h1><p>Explore a room, move things around, and find an arrangement that feels right.</p></div><span className="demo-label">{projectName||'Example room'}</span></header><SessionBar/><PhotoImportPanel key={inputEpoch} onSelectionChange={setPhotos} disabled={!!progress}/>
+ return <><Navigation active="App"/><main className="container editor-app"><header className="editor-heading"><div><div className="eyebrow">ROOMWISE / ROOM PLANNER</div><h1>See your room from a new angle.</h1><p>Explore a room, move things around, and find an arrangement that feels right.</p></div><span className="demo-label">{projectName||(layoutContext?'Your room':'Example room')}</span></header><SessionBar/><PhotoImportPanel key={inputEpoch} onSelectionChange={setPhotos} disabled={!!progress}/>
  {user&&<><VoiceBriefRecorder key={inputEpoch} onChange={setRecording} disabled={!!progress}/>
  <section className="panel analysis-action" aria-labelledby="analysis-title"><div className="eyebrow">PHOTO + VOICE ANALYSIS</div><h2 id="analysis-title">Bring your room and goals together.</h2><p className="muted">Select room photos and record a fresh voice brief, then analyze both to review the furniture and your goals.</p><div className="photo-actions"><button className="btn btn-primary" disabled={!photos||!recording||!!progress} onClick={analyze}>{progress?'Analyzing…':review?'Analyze room again':'Analyze room'}</button>{progress&&<button className="btn btn-outline-primary" onClick={cancelAnalysis}>Cancel analysis</button>}</div>{progress&&<p role="status" className="mt-3 mb-0">{progress}</p>}{analysisError&&<p className="review-uncertainty mt-3 mb-0" role="alert">{analysisError}</p>}</section>
- {review&&<AnalysisReviewPanel analysis={analysis} review={review} photos={photos} onChange={value=>{setReview(value);markDirty()}}/>}</>}
+ {review&&<AnalysisReviewPanel analysis={analysis} review={review} photos={photos} onChange={value=>{setReview(value);markDirty()}} onBuild={buildLayout} hasLayout={!!layoutContext||preserveExistingLayout} layoutStale={layoutStale} disabled={!!progress}/>}</>}
  <ApiStatus/><nav className="workspace-tabs" aria-label="Room planner views"><a href="#editor" className={view==='editor'?'active':''}>Room editor</a><a href="#saved" className={view==='saved'?'active':''}>My saved layout {saved?'(1)':'(0)'}</a></nav>
- {view==='saved'?<SavedLayout saved={saved} onLoad={()=>{setRoom({...saved.room});setItems(clone(saved.items));setMode('edit');location.hash='editor';setNotice('Loaded your saved layout.');markDirty()}}/>:<>
- <section className="sample-source"><img src="images/sample-room.png" alt="Sample living room with a green sofa, cream armchair, wooden coffee table, desk, and shelf"/><div><div className="eyebrow">01 / START WITH A ROOM</div><h2>The everyday living room.</h2><p>Keep the sofa, desk, and favorite chair. Make the space easier to move through.</p><div className="source-tags"><span>7 furniture pieces</span><span>Door & window stay fixed</span><span>Approximate scale</span></div><p className="source-disclosure">An illustrative room photo and matching floor plan to help you explore the possibilities.</p></div></section>
- <div className="editor-workspace"><section className="panel canvas-panel"><div className="canvas-toolbar"><div><div className="eyebrow">02 / REARRANGE WHAT YOU OWN</div><h2>{editable?'Your layout':'Original layout'}</h2></div><div className="comparison-switch"><button aria-pressed={!editable} onClick={()=>setMode('original')}>Original</button><button aria-pressed={editable} onClick={()=>setMode('edit')}>Your layout</button></div></div><RoomCanvas items={shown} room={shownRoom} selected={selected} onSelect={setSelected} onMove={update} editable={editable}/><p className="diagram-caption">Drag furniture to move it · tap to select · arrow keys move 10 cm · dimensions are approximate</p><div className="furniture-picker" aria-label="Choose furniture">{shown.map(i=><button key={i.id} aria-pressed={selected===i.id} onClick={()=>setSelected(i.id)}>{i.name}</button>)}</div><div className="layout-check" role="status"><strong>{warnings.length?`${warnings.length} layout check${warnings.length===1?'':'s'} to review`:'No furniture overlaps or door-area conflicts detected'}</strong>{warnings.length?<ul>{warnings.map(w=><li key={w}>{w}</li>)}</ul>:<p>These checks use simple rectangular footprints. Check walking space and fit in the real room.</p>}</div></section><MeasurementPanel item={item} room={shownRoom} editable={editable} sofaWidth={shown.find(i=>i.id==='sofa')?.width} onUpdate={patch=>update(selected,patch)} onRoom={resize} onCalibrate={calibrate}/></div>
- <section className="editor-actions"><div><div className="eyebrow">03 / KEEP THE PLAN THAT WORKS</div><p>{changed} furniture piece{changed===1?'':'s'} changed · existing furniture retained</p></div><div className="action-buttons"><button className="btn btn-outline-primary" disabled={!items.some(i=>i.id==='side')} onClick={suggest}>Try a clearer doorway</button><button className="btn btn-light" onClick={reset}>Reset layout</button><button className="btn btn-primary" disabled={!editable} onClick={()=>{setSaved({room:{...room},items:clone(items)});setNotice('Layout saved. Open My saved layout to review it.')}}>Save layout</button></div></section><p className="editor-notice" role="status">{notice}</p>
+ {view==='saved'?<SavedLayout saved={saved} onLoad={loadSaved}/>:<>
+ {layoutContext?<section className="panel your-room-source"><div className="eyebrow">01 / YOUR ROOM FROM PHOTOS</div><h2>Your room, ready to rearrange.</h2><div className="source-tags"><span>{items.length} furniture items</span><span>{room.width.toFixed(2)} × {room.depth.toFixed(2)} m</span><span>{layoutContext.photoPlacementCount} photo-estimated positions</span></div><p>Starting positions are estimated from your photos. {layoutContext.estimatedSizeCount} furniture sizes were unconfirmed when this view was built. Check the starting layout before moving things around.</p><p className="app-note mb-0">Rectangular footprints show approximate floor space. Walls and doorway clearance use your entered geometry; windows are not added automatically.</p>{layoutStale&&<p className="review-uncertainty mt-3 mb-0" role="status">Your review has changed. Use Update editable layout above to apply those changes; your current canvas edits are kept until you rebuild.</p>}</section>:<section className="sample-source"><img src="images/sample-room.png" alt="Sample living room with a green sofa, cream armchair, wooden coffee table, desk, and shelf"/><div><div className="eyebrow">01 / START WITH A ROOM</div><h2>The everyday living room.</h2><p>Keep the sofa, desk, and favorite chair. Make the space easier to move through.</p><div className="source-tags"><span>7 furniture pieces</span><span>Door & window stay fixed</span><span>Approximate scale</span></div><p className="source-disclosure">An illustrative room photo and matching floor plan to help you explore the possibilities.</p></div></section>}
+ <div className="editor-workspace"><section className="panel canvas-panel" id="room-canvas-section"><div className="canvas-toolbar"><div><div className="eyebrow">02 / REARRANGE WHAT YOU OWN</div><h2>{editable?'Your layout':layoutContext?'Starting estimate':'Original layout'}</h2></div><div className="comparison-switch"><button aria-pressed={!editable} onClick={()=>setMode('original')}>{layoutContext?'Starting estimate':'Original'}</button><button aria-pressed={editable} onClick={()=>setMode('edit')}>Your layout</button></div></div><RoomCanvas items={shown} room={shownRoom} door={layoutContext?.door} example={!layoutContext} selected={selected} onSelect={setSelected} onMove={update} editable={editable}/><p className="diagram-caption">Drag furniture to move it · tap to select · arrow keys move 10 cm · dimensions are approximate</p><div className="furniture-picker" aria-label="Choose furniture">{shown.map(i=><button key={i.id} aria-pressed={selected===i.id} onClick={()=>setSelected(i.id)}>{i.name}</button>)}</div><div className="layout-check" role="status"><strong>{warnings.length?`${warnings.length} layout check${warnings.length===1?'':'s'} to review`:'No furniture overlaps or door-area conflicts detected'}</strong>{warnings.length?<ul>{warnings.map(w=><li key={w}>{w}</li>)}</ul>:<p>These checks use simple rectangular footprints. Check walking space and fit in the real room.</p>}</div></section><MeasurementPanel item={item} room={shownRoom} editable={editable} photoLayout={!!layoutContext} sofaWidth={!layoutContext?shown.find(i=>i.id==='sofa')?.width:null} onUpdate={patch=>update(selected,patch)} onRoom={resize} onCalibrate={calibrate}/></div>
+ <section className="editor-actions"><div><div className="eyebrow">03 / KEEP THE PLAN THAT WORKS</div><p>{changed} furniture piece{changed===1?'':'s'} changed · existing furniture retained</p></div><div className="action-buttons">{!layoutContext&&<button className="btn btn-outline-primary" disabled={!items.some(i=>i.id==='side')} onClick={suggest}>Try a clearer doorway</button>}<button className="btn btn-light" onClick={reset}>Reset layout</button><button className="btn btn-primary" disabled={!editable||!!progress||layoutStale} onClick={()=>{setSaved({name:projectName,room:{...room},items:clone(items),preserveExistingLayout,review:review?structuredClone(review):null,...(layoutContext?{layout:structuredClone(layoutContext)}:{})});setNotice('Layout saved. Open My saved layout to review it.')}}>Save layout</button></div></section><p className="editor-notice" role="status">{notice}</p>
  </>}
  {user&&<ProjectHistory getDraft={getDraft} onOpen={loadProject} onNew={()=>loadProject(null)} onSaved={(savedAt,project)=>{setSavedRevision(savedAt);setProjectName(project.name)}} dirty={revision!==savedRevision} disabled={!!progress}/>}
  <p className="app-note">Confirm dimensions before moving furniture. Save layout keeps a preview in this tab. {user?'Use Save project to keep the room and reviewed information in your account.':'Sign in to record a voice brief and manage projects.'}</p></main><Footer/></>;

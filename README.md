@@ -65,3 +65,7 @@ The frontend was copied from [CS651-Project1-Part3](https://github.com/LinnKhant
 The Sprint 2 integration adds fresh voice capture, actual Gemini photo/audio analysis, reviewed corrections and account-owned Firestore CRUD alongside the original editor. [Current API](docs/api.md#sprint-2-implemented-contract), [Sprint 2 verification](docs/sprint-2.md), and [required wiki source pages](docs/wiki/README.md) distinguish implementation from remaining live-user, Analytics-console and documentation-access gates. ADK planning remains deferred.
 
 Photo tokens and Picker sessions currently live in process memory. They expire on restart and are unsuitable for multiple backend instances. Do not treat this as durable storage or a production deployment. Credentials, OAuth tokens, raw media, and local environment files must stay out of Git and logs.
+
+## Photo-estimated editable layout
+
+The review screen can now build an editable starting layout from photo placement estimates, confirmed room/door geometry and corrected furniture sizes. The original estimate remains available for comparison. Existing Firestore saving persists the current layout and starting snapshot; Vertex/ADC and analytics continue through the integrated Sprint 2 services. See [photo layout](docs/photo-layout.md) for the workflow and estimate boundary.

@@ -44,3 +44,7 @@ The Firebase web package currently pulls an older gRPC dependency through its un
 ## Browser sign-in compatibility
 
 Real testing in the in-app browser exposed popup and cross-site storage limitations. The configured application uses Firebase's documented independent-provider method: a server Google OAuth flow requests `openid email profile`, validates PKCE/state/browser and OIDC nonces, then hands a one-use, browser-bound ticket to the same-origin frontend. React redeems that ticket and exchanges the Google ID token through `signInWithCredential`. Protected APIs still accept only verified Firebase ID tokens. Photos uses its own OAuth client and explicit Picker scope. No Google token appears in redirect query strings. Google/Firebase helpers remain available for popup sign-in when no server sign-in client is configured.
+
+## Photo-estimated starting layout
+
+The photo-to-layout feature extends the integrated Gemini photo schema and Firestore project DTO rather than replacing their routes or credentials. Reviewed normalized footprints scale to confirmed room dimensions; explicit measured sizes override estimates. Deterministic client geometry checks show bounds, overlap and user-confirmed doorway conflicts. The current canvas and starting comparison persist through the existing ProjectStore transaction. Existing GA4 and authenticated error reporting remain wired. This is a provisional existing-room estimate; ADK rearrangement remains separate.

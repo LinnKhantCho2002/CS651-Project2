@@ -1,4 +1,6 @@
 import {access} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {readConfig} from '../backend/src/config.js';
 const config = readConfig();
 console.log(`Node ${process.version}; app origin ${config.origin}`);
@@ -12,4 +14,8 @@ catch {console.log('Frontend build: missing; run npm run build');}
 console.log('Photos sessions/tokens are held in memory for this local prototype.');
 console.log(`Firestore enabled: ${config.databaseEnabled}; model enabled: ${config.model.enabled}; model: ${config.model.name}. Flags are not live readiness checks.`);
 console.log(`GA4 client configured: ${Boolean(config.ga4.measurementId)}; server secret configured: ${Boolean(config.ga4.apiSecret)}.`);
+try {
+  await promisify(execFile)(process.env.FFPROBE_PATH || 'ffprobe', ['-version'], {windowsHide: true, timeout: 5000, maxBuffer: 16000});
+  console.log('Audio reader (ffprobe): available.');
+} catch {console.log('Audio reader (ffprobe): unavailable. Install FFmpeg and restart your terminal, or set FFPROBE_PATH to its absolute executable path in .env.');}
 console.log('See docs/setup.md and docs/sprint-1.md for remaining live verification.');
