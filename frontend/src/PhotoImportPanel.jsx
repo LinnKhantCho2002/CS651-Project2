@@ -1,4 +1,4 @@
-import {reportFailure} from './telemetry.js';
+import {reportFailure, track} from './telemetry.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {apiRequest, useSession} from './auth.jsx';
 
@@ -55,8 +55,10 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
         setMessage(loaded.length ? `${loaded.length} room photo${loaded.length === 1 ? '' : 's'} imported. These previews stay in this page until you leave or sign out.` : 'No still photos were selected. Choose room photos to try again.');
         // Retain the owned selection for analysis. Replacement, disconnect and
         // workspace teardown still delete it; provider expiry is handled by the API.
-        if (loaded.length) onSelectionChange?.({sessionId: selection.id, items: loaded.map(({id, filename, mimeType}) => ({id, filename, mimeType}))});
-        else {
+        if (loaded.length) {
+          track('photos_selected');
+          onSelectionChange?.({sessionId: selection.id, items: loaded.map(({id, filename, mimeType}) => ({id, filename, mimeType}))});
+        } else {
           currentSelection.current = null;
           apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'}).catch(() => {});
         }

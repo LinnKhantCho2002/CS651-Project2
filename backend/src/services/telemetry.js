@@ -2,12 +2,15 @@ import {randomUUID} from 'node:crypto';
 export function logEvent(event, fields = {}) {console.log(JSON.stringify({severity: 'INFO', event, ...fields}));}
 // Only broad outcomes and browser-generated analytics IDs leave this service.
 export class Telemetry {
-  constructor(config, {fetchImpl = fetch} = {}) {this.config = config; this.fetch = fetchImpl;}
+  constructor(config, {fetchImpl = fetch, activities} = {}) {this.config = config; this.fetch = fetchImpl; this.activities = activities;}
   context(req) {
     const clientId = req.get('X-Analytics-Client-Id'), sessionId = req.get('X-Analytics-Session-Id');
     return /^\d{1,20}\.\d{1,20}$/.test(clientId || '') && /^\d{1,20}$/.test(sessionId || '') ? {clientId, sessionId} : null;
   }
   async event(name, context, parameters = {}) {
+    await Promise.all([this.activities?.record(name), this.deliver(name, context, parameters)]);
+  }
+  async deliver(name, context, parameters) {
     if (!context || !this.config.ga4?.apiSecret || !this.config.ga4?.measurementId) return;
     const url = new URL('https://www.google-analytics.com/mp/collect');
     url.searchParams.set('measurement_id', this.config.ga4.measurementId); url.searchParams.set('api_secret', this.config.ga4.apiSecret);

@@ -147,6 +147,7 @@ function Workspace(){
      setRoom(result.room);setItems(result.items);setOriginalRoom({...result.room});setOriginal(clone(result.items));
      setAppliedRecommendationId(null);setSuggestionUndo(null);setLayoutContext(result.layout);setPreserveExistingLayout(false);setSelected(result.items[0].id);setMode('edit');location.hash='editor';setView('editor');
      setNotice('Your editable room is ready. Check the starting positions, then drag furniture to edit.');markDirty();
+     track('analysis_reviewed');
      requestAnimationFrame(()=>document.getElementById('room-canvas-section')?.scrollIntoView({behavior:'smooth',block:'start'}));
    } catch(error) {reportFailure('workspace',error);setNotice(error.message);}
  }

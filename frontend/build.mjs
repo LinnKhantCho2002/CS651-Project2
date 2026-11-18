@@ -11,7 +11,7 @@ async function copyPublic() {
 await rm('dist', {recursive: true, force: true});
 await copyPublic();
 const options = {
-  entryPoints: ['src/workspace.jsx', 'src/login.jsx', 'src/static.js'],
+  entryPoints: ['src/workspace.jsx', 'src/login.jsx', 'src/static.js', 'src/analytics.jsx'],
   bundle: true, outdir: 'dist/assets', minify: !process.argv.includes('--watch'),
   sourcemap: process.argv.includes('--watch'), loader: {'.svg': 'file'},
   define: {'process.env.NODE_ENV': JSON.stringify(process.argv.includes('--watch') ? 'development' : 'production')},

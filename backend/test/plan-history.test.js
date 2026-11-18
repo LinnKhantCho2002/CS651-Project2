@@ -100,9 +100,11 @@ test('history routes require verified identity and strict inputs even with plann
   assert.equal((await request('?uid=bob')).status, 400);
   assert.equal((await request('', payload, 'bob')).status, 404);
   assert.equal((await request('', payload)).status, 201);
+  assert.equal((await request('', payload)).status, 201);
   assert.equal((await request('/version-one', undefined, 'bob')).status, 404);
   assert.equal((await request('/missing')).status, 404);
   assert.equal((await (await request('/version-one')).json()).version.label, 'Layout');
   assert.equal((await (await request()).json()).plans.length, 1);
+  assert.equal(events.length, 1);
   assert.deepEqual(events.at(-1), ['plan_version_saved', null, {source: 'manual', edited_after_suggestion: false, first_recommendation_version: false}]);
 });
