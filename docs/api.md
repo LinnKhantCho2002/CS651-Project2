@@ -69,3 +69,7 @@ Project writes accept optional `layout: {source: "photo-estimate", analysisId, d
 ## Saved plan versions
 
 See [Plan history](plan-history.md) for `POST/GET /api/projects/:projectId/plans` and `GET /api/projects/:projectId/plans/:versionId`. Explicit saves append immutable snapshots and atomically update the current project; opening a version only loads the editor. The strict project DTO accepts an optional server-issued `recommendationId`, with server-side ownership and analysis checks before adopting explanations.
+
+## Linked placement explanations
+
+New `POST /api/plans` responses include `requirements: [{id, statement, sourcePaths}]` and `changes[].requirementIds`. Statements/source paths come from the reviewed input, and reasons come from the ADK explanation stage after geometry validation. The server rejects unknown references and incomplete per-item explanations before staging the plan. Stored recommendations and version responses preserve these fields; legacy recommendations omit both. See [RW-26](explanation-agent.md).

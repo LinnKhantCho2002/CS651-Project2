@@ -4,7 +4,7 @@ The signed-in editor proposes an arrangement from the current furniture, room, c
 
 ## Setup and use
 
-Run `npm ci` and retain the team's Vertex/ADC, Firebase and Firestore settings. Set `PLANNING_ENABLED=true` in your private `.env`, then restart the backend. No new API key or OAuth scope is required. `PLANNING_DAILY_LIMIT` defaults to 5 globally and is bounded to 1–10; each account gets 3 attempts/day. The UTC-day Firestore counters include failed attempts after authorization.
+Run `npm ci` and retain the team's Vertex/ADC, Firebase and Firestore settings. Set `PLANNING_ENABLED=true` in your private `.env`, then restart the backend. No new API key or OAuth scope is required. `PLANNING_DAILY_LIMIT` defaults to 5 globally and `PLANNING_USER_DAILY_LIMIT` defaults to 3 per account. Both are bounded to integer values from 1–10; the global cap also applies to each account. For local RW-26 testing, set both values to `10` in your private `.env` and restart the backend. The UTC-day Firestore counters include failed attempts after authorization and are shared by suggestions and Generate requirements. Existing attempts still count after a limit change or restart; the limit is a daily total, not additional attempts. Local and hosted instances using the same Firestore database share these counters; changing local environment values does not change the hosted server’s configured limits.
 
 Analyze/review/build a room, or open an existing saved project with reviewed analysis. Confirm room/door dimensions and a goal; the reviewed and editor room dimensions must match. Suggestions support 1–20 items, each able to fit in a supported orientation.
 
@@ -48,3 +48,7 @@ SDK references: [Google ADK TypeScript quickstart](https://adk.dev/get-started/t
 ## Review requirements before planning
 
 Open a saved, reviewed project in **My saved layouts** and choose **Generate requirements**. This uses the same ADK requirements stage as suggestions and stores the result with the review. Lists and conflicts show their source fields. Fix any conflicts and save the review before continuing. A changed review clears the generated result. Layout suggestions reuse the saved assessment when the reviewed inputs still match.
+
+## Explanations tied to the review (RW-26)
+
+The explanation agent now supplies the per-item reasons and links them to server-derived reviewed requirements. Both the preview and saved-version view show those exact requirement statements and the checked suggested positions. Unknown references or incomplete reasons are rejected; older saved explanations remain readable. See [RW-26 design and acceptance checks](explanation-agent.md).

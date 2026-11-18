@@ -1,3 +1,4 @@
+import {PlacementReasons} from './PlacementReasons.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 import {reportFailure, track} from './telemetry.js';
@@ -72,7 +73,7 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
         {detail.validation.warnings.length > 0 && <ul>{detail.validation.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
         {detail.validation.warningCount > detail.validation.warnings.length && <p className="small muted">Showing the first {detail.validation.warnings.length} warnings.</p>}
         {detail.recommendation && <section><h4>Saved suggestion explanation</h4>{detail.editedSinceSuggestion && <p className="review-uncertainty">This layout was edited after the suggestion. These explanations describe the original suggestion.</p>}<p>{detail.recommendation.summary}</p>
-          {[['changes', 'Reasons'], ['steps', 'Action checklist'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Unresolved goals'], ['cautions', 'Assumptions and cautions']].map(([key, title]) => detail.recommendation[key].length > 0 && <section key={key}><h4>{title}</h4><ul>{detail.recommendation[key].map((value, i) => <li key={i}>{typeof value === 'string' ? value : `${detail.recommendation.items.find(item => item.id === value.itemId)?.name || 'Furniture'}: ${value.reason}`}</li>)}</ul></section>)}</section>}
+          {[['changes', 'Reasons'], ['steps', 'Action checklist'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Unresolved goals'], ['cautions', 'Assumptions and cautions']].map(([key, title]) => detail.recommendation[key].length > 0 && <section key={key}><h4>{title}</h4>{key === 'changes' ? <PlacementReasons plan={detail.recommendation}/> : <ul>{detail.recommendation[key].map((value, i) => <li key={i}>{value}</li>)}</ul>}</section>)}</section>}
         {!confirm ? <button className="btn btn-primary" disabled={locked} onClick={() => setConfirm(true)}>Open this version in editor</button> : <div className="review-uncertainty" role="group" aria-label="Confirm opening plan version"><p>Open version {detail.number} in the editor? Unsaved room edits and fresh photo/voice inputs will be replaced. This will not save over your current project.</p><div className="photo-actions"><button className="btn btn-outline-primary" onClick={() => setConfirm(false)}>Keep editing current layout</button><button className="btn btn-primary" onClick={() => {track('plan_version_opened'); onOpen(detail);}}>Open saved version</button></div></div>}
       </article>}
     </>}

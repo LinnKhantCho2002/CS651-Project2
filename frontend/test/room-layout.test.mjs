@@ -176,3 +176,40 @@ test('version API encodes scoped URLs, sends only the draft and rejects a differ
   await assert.rejects(api.getVersion(project.id, 'wrong-id'));
   assert.equal(calls.at(-1).path, '/api/projects/project-one/plans/wrong-id');
 });
+
+test('linked explanations survive suggestion and saved-version parsing without inventing or losing requirement links', () => {
+  const source = review(), draft = {...buildRoomLayout(source), review: source};
+  const plan = {id: 'linked-plan', room: draft.room, items: draft.items.map(item => ({...item, x: 1, y: .5, angle: 0})),
+    summary: 'A place to work.', goals: ['Work'], steps: ['Move the desk.'], tradeoffs: [], unmetGoals: [], cautions: [],
+    requirements: [{id: 'goals-0', statement: 'Work', sourcePaths: ['review.audio.goals[0]']}],
+    changes: [{itemId: 'desk', reason: 'This desk position supports your work goal.', requirementIds: ['goals-0']}]};
+  const parsed = readSuggestion(plan, draft);
+  assert.deepEqual(parsed.requirements, plan.requirements);
+  assert.deepEqual(parsed.changes, plan.changes);
+  const version = {id: 'version', number: 1, label: 'Work', createdAt: new Date().toISOString(),
+    project: {id: 'project', name: 'My room', ...draft, items: plan.items, recommendationId: plan.id}, analysisId: source.analysisId,
+    source: 'suggestion', recommendation: plan, editedSinceSuggestion: false, validation: {warnings: [], warningCount: 0, doorwayChecked: true}};
+  const saved = readPlanVersion(version, 'project');
+  assert.deepEqual(saved.recommendation.requirements, plan.requirements);
+  assert.deepEqual(saved.recommendation.changes, plan.changes);
+  for (const mutate of [
+    value => {value.changes[0].requirementIds = ['invented'];},
+    value => {value.changes[0].requirementIds = ['goals-0', 'goals-0'];},
+    value => {delete value.requirements;}, value => {delete value.changes[0].requirementIds;},
+    value => {value.requirements.push(value.requirements[0]);},
+    value => {value.requirements[0].statement = '';},
+    value => {value.requirements[0].sourcePaths = [];},
+  ]) {
+    const broken = structuredClone(plan); mutate(broken);
+    assert.throws(() => readSuggestion(broken, draft));
+    assert.throws(() => readPlanVersion({...version, recommendation: broken}, 'project'));
+  }
+  parsed.requirements[0].sourcePaths.push('mutated'); parsed.changes[0].requirementIds.push('mutated');
+  assert.deepEqual(plan.requirements[0].sourcePaths, ['review.audio.goals[0]']);
+  assert.deepEqual(plan.changes[0].requirementIds, ['goals-0']);
+  const longStatement = 'Desk: ' + 'x'.repeat(1000);
+  plan.requirements.push({id: 'observation-0', statement: longStatement, sourcePaths: ['review.inventory[0].observation']});
+  plan.unmetGoals = [longStatement];
+  assert.deepEqual(readSuggestion(plan, draft).unmetGoals, [longStatement]);
+  assert.deepEqual(readPlanVersion({...version, recommendation: plan}, 'project').recommendation.unmetGoals, [longStatement]);
+});

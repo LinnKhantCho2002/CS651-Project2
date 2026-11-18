@@ -90,3 +90,7 @@ The review screen can now build an editable starting layout from photo placement
 ## Suggested arrangements
 
 The signed-in editor can preview a suggested arrangement from the current room and reviewed goals, compare it, explicitly apply or undo it, then save through existing project storage. The official ADK workflow uses the same Vertex/ADC model and independent geometry checks. Enable `PLANNING_ENABLED=true` when ready; see [layout suggestions](docs/layout-suggestions.md) for setup, limits and live-verification scope.
+
+## Explanation agent
+
+Suggested placements include plain-language reasons linked to the exact reviewed requirements and checked coordinates. Saved plan versions preserve those links. See [RW-26 design, compatibility and verification](docs/explanation-agent.md).
