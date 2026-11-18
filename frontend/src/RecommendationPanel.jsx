@@ -45,6 +45,6 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
       {[['steps', 'Moving steps'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Goals still to resolve'], ['cautions', 'Check in your room']].map(([key, label]) => plan[key].length > 0 && <section key={key}><h4>{label}</h4><ul>{plan[key].map((line, i) => <li key={i}>{line}</li>)}</ul></section>)}
       {!applied && <div className="photo-actions"><button className="btn btn-primary" disabled={disabled || pending || stale} onClick={() => {if (onApply(plan)) setApplied(true);}}>Apply suggested layout</button><button className="btn btn-outline-primary" disabled={pending} onClick={() => {setPlan(null); setError('');}}>Keep current layout</button></div>}
     </div>}
-    <p className="app-note mt-3 mb-0">Suggestions retain every furniture item and its size. Rectangular overlap, room bounds and doorway clearance are checked; verify measurements and walking space yourself. Generating does not save or move your current layout.</p>
+    <p className="app-note mt-3 mb-0">Suggestions keep each item’s footprint. Roomwise checks footprint overlaps, room bounds and doorway clearance. Verify measurements and walking space in your room.</p>
   </section>;
 }

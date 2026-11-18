@@ -1,7 +1,50 @@
+import polygonClipping from 'polygon-clipping';
+
 // One geometry boundary for the server, editor and suggested layouts.
 export const round = value => Math.round(value * 100) / 100;
 export const footprint = item => item.angle === 90 ? {width: item.depth, depth: item.width} : {width: item.width, depth: item.depth};
 export const overlaps = (a, b) => a.x < b.x + b.width - .005 && a.x + a.width > b.x + .005 && a.y < b.y + b.depth - .005 && a.y + a.depth > b.y + .005;
+const rectangle = [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: 1}, {x: 0, y: 1}];
+const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+function segmentsIntersect(a, b, c, d) {
+  return ['x', 'y'].every(axis => Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis])) <=
+    Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis]))) &&
+    cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0;
+}
+
+export function validOutline(points) {
+  if (!Array.isArray(points) || points.length < 3 || points.length > 12 ||
+      points.some(point => !point || !['x', 'y'].every(axis => Number.isFinite(point[axis]) && point[axis] >= 0 && point[axis] <= 1)) ||
+      new Set(points.map(({x, y}) => `${x},${y}`)).size !== points.length ||
+      !['x', 'y'].every(axis => points.some(point => point[axis] === 0) && points.some(point => point[axis] === 1))) return false;
+  const next = index => points[(index + 1) % points.length];
+  let twiceArea = 0;
+  for (let index = 0; index < points.length; index++) {
+    const a = points[index], b = next(index);
+    twiceArea += a.x * b.y - a.y * b.x;
+    for (let other = index + 2; other < points.length; other++) {
+      if (index === 0 && other === points.length - 1) continue;
+      if (segmentsIntersect(a, b, points[other], next(other))) return false;
+    }
+  }
+  return Math.abs(twiceArea) > .001;
+}
+
+// Stored vertices use the unrotated item frame. The item's position always
+// refers to the top left of the rotated bounding box.
+export function footprintVertices(item) {
+  const {width, depth} = footprint(item);
+  return (item.outline || rectangle).map(({x, y}) => item.angle === 90
+    ? [(1 - y) * width, x * depth] : [x * width, y * depth]);
+}
+
+export function footprintsOverlap(left, right) {
+  if (!overlaps({...left, ...footprint(left)}, {...right, ...footprint(right)})) return false;
+  if (!left.outline && !right.outline) return true;
+  const ring = item => [footprintVertices(item).map(([x, y]) => [item.x + x, item.y + y])];
+  return polygonClipping.intersection(ring(left), ring(right)).length > 0;
+}
 export function clampItem(item, room) {
   const box = footprint(item);
   return {...item, x: round(Math.max(0, Math.min(room.width - box.width, item.x))), y: round(Math.max(0, Math.min(room.depth - box.depth, item.y)))};
@@ -9,7 +52,8 @@ export function clampItem(item, room) {
 export function validPlacement(value) {
   return value && ['x', 'y', 'width', 'depth'].every(key => Number.isFinite(value[key])) &&
     value.x >= 0 && value.y >= 0 && value.width > 0 && value.depth > 0 &&
-    value.x + value.width <= 1.000001 && value.y + value.depth <= 1.000001 && [0, 90].includes(value.angle);
+    value.x + value.width <= 1.000001 && value.y + value.depth <= 1.000001 && [0, 90].includes(value.angle) &&
+    (value.outline === undefined || validOutline(value.outline));
 }
 export function validRoom(room) {return room && ['width', 'depth'].every(key => Number.isFinite(room[key]) && room[key] >= .2 && room[key] <= 20);}
 export function validDoor(door, room) {
@@ -18,10 +62,10 @@ export function validDoor(door, room) {
 }
 export function checkRoomLayout(items, room, door = null) {
   const boxes = items.map(item => ({...item, ...footprint(item)})), warnings = [];
-  for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) if (overlaps(boxes[a], boxes[b])) warnings.push(`${boxes[a].name} overlaps ${boxes[b].name.toLowerCase()}.`);
-  for (const box of boxes) {
+  for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) if (footprintsOverlap(items[a], items[b])) warnings.push(`${items[a].name} overlaps ${items[b].name.toLowerCase()}.`);
+  for (const [index, box] of boxes.entries()) {
     if (box.x < -.005 || box.y < -.005 || box.x + box.width > room.width + .005 || box.y + box.depth > room.depth + .005) warnings.push(`${box.name} extends beyond the room. Check its size and position.`);
-    if (door && overlaps(box, door)) warnings.push(`${box.name} overlaps the confirmed doorway area.`);
+    if (door && footprintsOverlap(items[index], door)) warnings.push(`${box.name} overlaps the confirmed doorway area.`);
   }
   if (door && !validDoor(door, room)) warnings.push('The doorway area extends beyond the room. Check the room and doorway measurements.');
   return warnings;

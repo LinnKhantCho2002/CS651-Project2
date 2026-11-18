@@ -26,5 +26,8 @@
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.6"
     }
+  },
+  "dependencies": {
+    "polygon-clipping": "0.15.7"
   }
 }

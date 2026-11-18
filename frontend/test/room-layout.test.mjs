@@ -2,10 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
-import {buildRoomLayout, furnitureSize, footprint, checkRoomLayout, layoutSignature, layoutProblem, validPlacement} from '../src/room-layout.js';
+import {buildRoomLayout, footprint, checkRoomLayout, layoutSignature, layoutProblem, validPlacement} from '../src/room-layout.js';
+import {footprintVertices, validOutline} from '../../shared/layout-geometry.js';
+import {reviewedFootprint} from '../../shared/reviewed-footprints.js';
+import {planningProblem, validateSuggestion} from '../../shared/layout-suggestions.js';
 
+const outline = [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: .25}, {x: .25, y: .25}, {x: .25, y: 1}, {x: 0, y: 1}];
 const entry = (patch = {}) => ({id: 'desk', name: 'Desk', observation: 'Right wall', sourcePhotoIds: ['p'], uncertainty: 'Estimated',
-  placement: {x: .6, y: .1, width: .2, depth: .4, angle: 90}, ...patch});
+  placement: {x: .6, y: .1, width: .2, depth: .4, angle: 90, outline}, ...patch});
 const review = (inventory = [entry()]) => ({analysisId: 'owned-analysis', inventory,
   audio: {transcript: 'Keep my desk', goals: ['Work'], retain: [], changes: [], priorities: [], measurements: []},
   geometry: {width: 6, depth: 4, confirmed: true, door: {x: 0, y: 3, width: 1, depth: 1, confirmed: true}}});
@@ -17,6 +21,7 @@ test('normalized photo footprints scale to a non-square room and rotation is app
   assert.equal(item.x, 3.6); assert.equal(item.y, .4);
   assert.equal(item.width, 1.6); assert.equal(item.depth, 1.2);
   assert.deepEqual(footprint(item), {width: 1.2, depth: 1.6});
+  assert.deepEqual(item.outline, outline);
   assert.equal(item.angle, 90); assert.equal(result.layout.photoPlacementCount, 1);
   assert.deepEqual(checkRoomLayout(result.items, result.room, result.layout.door), []);
 });
@@ -28,17 +33,42 @@ test('measured sizes override photo estimates, and oversized pieces remain visib
 });
 test('room changes rescale unmeasured estimates while measured dimensions remain unchanged', () => {
   const item = entry(), source = review();
-  assert.equal(furnitureSize(item, source.geometry).width, 1.6);
-  assert.equal(furnitureSize(item, {...source.geometry, depth: 8}).width, 3.2);
-  assert.equal(furnitureSize({...item, dimensions: {width: 2, depth: 1, confirmed: true}}, {...source.geometry, depth: 8}).width, 2);
+  assert.equal(reviewedFootprint(item, source.geometry).width, 1.6);
+  assert.equal(reviewedFootprint(item, {...source.geometry, depth: 8}).width, 3.2);
+  const measured = reviewedFootprint({...item, dimensions: {width: 2, depth: 1, confirmed: true}}, {...source.geometry, depth: 8});
+  assert.deepEqual(measured, {width: 2, depth: 1, outline});
 });
-test('old/uncertain analyses and manually added items get explicit fallback footprints without sample furniture', () => {
-  const source = review([entry({placement: null}), entry({id: 'couch', name: 'Sofa', placement: null})]);
+test('missing or unconfirmed dimensions block the build until the user confirms them', () => {
+  const source = review([entry({placement: null})]);
+  assert.throws(() => buildRoomLayout(source), /confirm the width and depth of Desk/);
+  source.inventory[0].dimensions = {width: 1.37, depth: .56, confirmed: false};
+  assert.throws(() => buildRoomLayout(source), /confirm the width and depth of Desk/);
+  source.inventory[0].dimensions.confirmed = true;
   const result = buildRoomLayout(source);
-  assert.deepEqual(result.items.map(i => i.id), ['desk', 'couch']);
   assert.equal(result.layout.photoPlacementCount, 0);
-  assert.equal(result.layout.estimatedSizeCount, 2);
+  assert.equal(result.layout.estimatedSizeCount, 0);
+  assert.equal(result.items[0].width, 1.37);
+  assert.equal(result.items[0].depth, .56);
+  assert.equal(result.items[0].outline, undefined);
   assert.equal(checkRoomLayout(result.items, result.room, result.layout.door).length, 0);
+});
+test('an irregular photo outline rotates with the furniture and collision checks respect its recess', () => {
+  const room = {width: 6, depth: 4};
+  const sofa = {name: 'Sofa', x: 1, y: 1, width: 2, depth: 2, angle: 0, outline};
+  const side = {name: 'Table', x: 2.3, y: 2, width: .5, depth: .5, angle: 0};
+  assert.deepEqual(checkRoomLayout([sofa, side], room, side), ['Table overlaps the confirmed doorway area.']);
+  assert.deepEqual(checkRoomLayout([sofa, side], room), []);
+  assert.deepEqual(footprintVertices({...sofa, angle: 90})[2], [1.5, 2]);
+  assert.match(checkRoomLayout([{...sofa, angle: 90}, side], room)[0], /Sofa overlaps table/);
+  assert.equal(validOutline([outline[0], outline[2], outline[5], outline[1]]), false);
+});
+test('planning rejects legacy defaults or edited dimensions and retains the sourced outline', () => {
+  const source = review();
+  const draft = {...buildRoomLayout(source), review: source};
+  const positions = [{id: 'desk', x: 1, y: 1, angle: 0}];
+  assert.deepEqual(validateSuggestion(draft, positions)[0].outline, outline);
+  assert.match(planningProblem({...draft, items: [{...draft.items[0], width: 1}]}), /width and depth of Desk/);
+  assert.match(planningProblem({...draft, review: review([entry({placement: null})])}), /width and depth of Desk/);
 });
 test('bounds, rotated overlap, and a user-positioned doorway are checked deterministically', () => {
   const room = {width: 6, depth: 4}, door = {x: 5, y: 3, width: 1, depth: 1};
@@ -108,7 +138,7 @@ test('suggestions preserve the original snapshot and immutable furniture attribu
   assert.equal(result.items[0].x, 1); assert.equal(result.beforeItems[0].x, 3.6);
   draft.items[0].x = 2; assert.equal(result.beforeItems[0].x, 3.6);
   assert.notEqual(result.sourceSignature, JSON.stringify({room: draft.room, items: draft.items, review: draft.review}));
-  for (const mutate of [p => {p.items[0].width = .01;}, p => {p.items[0].name = 'Added item';},
+  for (const mutate of [p => {p.items[0].width = .01;}, p => {p.items[0].name = 'Added item';}, p => {delete p.items[0].outline;},
     p => {p.items[0].x = 0; p.items[0].y = 3;}, p => {p.room = {width: 8, depth: 4};}, p => {p.changes[0].itemId = 'unknown';}]) {
     const invalid = structuredClone(plan); mutate(invalid); assert.throws(() => readSuggestion(invalid, draft));
   }

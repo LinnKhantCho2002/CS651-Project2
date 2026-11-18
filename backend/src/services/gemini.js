@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {ApiError} from '../errors.js';
 import {photoSchema, audioSchema} from '../schemas.js';
 import {logEvent} from './telemetry.js';
+import {validOutline} from '../../../shared/layout-geometry.js';
 // Vertex accepts a subset of schema keywords. Runtime validation retains all limits.
 export function modelSchema(value) {
   if (Array.isArray(value)) return value.map(modelSchema);
@@ -38,11 +39,15 @@ export class GeminiService {
   }
   // Placement is a provisional existing-room footprint, never a measured plan.
   async photo(images, signal, requestId) {
-    const parts = [{text: 'List visible furniture once per distinct object across these photos. Use a unique short id for each item, a plain name, a visual observation, uncertainty text (empty if none), and sourcePhotoIds matching the supplied photo labels. Estimate placement in ONE consistent top-down rectangular room frame across viewpoints: x increases rightward from the left wall and y downward from the top wall. Include placement {x,y,width,depth,angle} for each item, or null if ambiguous. x/y locate the top-left and width/depth are the FINAL ROTATED footprint extents along room axes, expressed as fractions of room width/depth. Keep x+width and y+depth at most 1; width/depth must be positive. Angle is 0 or 90 degrees. Estimate the existing arrangement, not requested rearrangements. Do not derive exact physical measurements. Include general photo uncertainties and explain uncertain placement.'}];
+    const parts = [{text: 'List visible furniture once per distinct object across these photos. Use a unique short id for each item, a plain name, a visual observation, uncertainty text (empty if none), and sourcePhotoIds matching the supplied photo labels. Estimate placement in ONE consistent top-down rectangular room frame: x increases rightward, y downward. Include placement {x,y,width,depth,angle} or null if its footprint size or placement in the room is ambiguous. x/y locate the top-left; width/depth are the ROTATED bounding extents as fractions of the full room. Keep x+width and y+depth at most 1. Angle is 0 or 90 degrees. Include placement.outline when you can trace the footprint from visible evidence. Outline is the perimeter in the item’s UNROTATED local bounding box, using 3 to 12 {x,y} vertices between 0 and 1 in perimeter order. Each axis must reach both 0 and 1. Do not repeat the first point or cross edges. Follow the visible shape, including recesses and rounded corners with a few vertices. Four corner points are fine for visibly rectangular furniture. Omit an ambiguous outline. Estimate the existing arrangement and explain uncertainty. Never use catalog sizes or invent physical measurements.'}];
     for (const image of images) parts.push({text: `Photo ID: ${image.id}`}, {inlineData: {data: image.bytes.toString('base64'), mimeType: image.mimeType}});
     const result = await this.generate('photo_analysis', photoSchema, parts, signal, requestId);
     if (new Set(result.furniture.map(item => item.id)).size !== result.furniture.length || result.furniture.some(item => item.sourcePhotoIds.some(id => !images.some(image => image.id === id)))) throw new ApiError(502, 'INVALID_MODEL_SOURCES', 'Photo analysis returned inconsistent references. Try again.');
-    return result;
+    return {...result, furniture: result.furniture.map(item => {
+      if (item.placement?.outline === undefined || validOutline(item.placement.outline)) return item;
+      const {outline, ...placement} = item.placement;
+      return {...item, placement};
+    })};
   }
   // Audio is transcribed by the model directly, with no invented fixed-file fallback.
   audio(audio, signal, requestId) {

@@ -1,5 +1,6 @@
 import React, {useId} from 'react';
-import {furnitureSize, layoutProblem, validPlacement} from './room-layout.js';
+import {layoutProblem} from './room-layout.js';
+import {photoFootprint, photoPlacement, validMeasurements} from '../../shared/reviewed-footprints.js';
 
 const voiceFields = [['goals', 'Room goals'], ['retain', 'Furniture to keep'], ['changes', 'Changes to make'], ['priorities', 'Priorities'], ['measurements', 'Spoken measurements']];
 
@@ -43,7 +44,7 @@ export function reviewProblem(review) {
 }
 
 function GeometryField({label, value, onChange}) {
-  return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" min="0" max="20" step="0.01" value={value} onChange={event => onChange(event.target.valueAsNumber || 0)} /></label>;
+  return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" min="0" max="20" step="any" value={value ?? ''} onChange={event => onChange(event.target.valueAsNumber || 0)} /></label>;
 }
 
 export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild, hasLayout = false, layoutStale = false, disabled = false}) {
@@ -62,7 +63,15 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
     <div className="review-grid">
       <fieldset><legend>Furniture inventory</legend>
         {!inventory.length && <p className="muted">No furniture has been confirmed. Add anything the analysis missed.</p>}
-        {inventory.map((item, index) => {const dimensions = furnitureSize(item, geometry); return <div className="review-item" key={item.id}>
+        {inventory.map((item, index) => {
+          const photo = photoFootprint(item, geometry);
+          const dimensions = item.dimensions || {width: photo?.width, depth: photo?.depth, confirmed: false};
+          const footprintStatus = dimensions.confirmed
+            ? photo?.outline ? 'Photo outline scaled to your confirmed measurements.' : 'Rectangular footprint from your confirmed measurements.'
+            : item.dimensions ? 'Confirm the edited width and depth to use them.'
+              : photo ? photo.outline ? 'Footprint outline and size estimated from the photo.' : 'Rectangular footprint estimated from the photo.'
+                : 'Enter and confirm the width and depth to place this item.';
+          return <div className="review-item" key={item.id}>
           <label className="form-label w-100">Furniture {index + 1}<input className="form-control" maxLength={100} value={item.name} onChange={event => editItem(item.id, {name: event.target.value})} /></label>
           <label className="form-label w-100">Placement or size notes<textarea className="form-control" rows={2} maxLength={1000} value={item.observation || ''} onChange={event => editItem(item.id, {observation: event.target.value})} /></label>
           {item.uncertainty && <p className="small muted mb-1">Check: {item.uncertainty}</p>}
@@ -71,8 +80,9 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
             <GeometryField label={`Furniture ${index + 1} width (m)`} value={dimensions.width} onChange={width => editItem(item.id, {dimensions: {...dimensions, width, confirmed: false}})} />
             <GeometryField label={`Furniture ${index + 1} depth (m)`} value={dimensions.depth} onChange={depth => editItem(item.id, {dimensions: {...dimensions, depth, confirmed: false}})} />
           </div>
-          <label className="review-check small"><input type="checkbox" checked={!!dimensions.confirmed} onChange={event => editItem(item.id, {dimensions: {...dimensions, confirmed: event.target.checked}})} /> I measured this furniture.</label>
-          <p className="small muted">{dimensions.confirmed ? 'User-confirmed size.' : validPlacement(item.placement) ? 'Estimated size, scaled to your room dimensions. Check it against the real furniture.' : 'Placeholder size and placement. Analyze again for photo estimates, or set the size and drag it into place.'}</p>
+          <label className="review-check small"><input type="checkbox" checked={!!dimensions.confirmed} disabled={!validMeasurements(dimensions)} onChange={event => editItem(item.id, {dimensions: {...dimensions, confirmed: event.target.checked}})} /> I measured this furniture.</label>
+          <p className="small muted">{footprintStatus}</p>
+          {photo && item.dimensions && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined})}>Use photo footprint</button>}
           <button className="btn btn-outline-primary btn-sm" aria-label={`Remove furniture ${index + 1}`} onClick={() => onChange({...review, inventory: inventory.filter(entry => entry.id !== item.id)})}>Remove</button>
         </div>;})}
         <button className="btn btn-outline-primary" disabled={inventory.length >= 100} onClick={() => onChange({...review, inventory: [...inventory, {id: crypto.randomUUID(), name: '', observation: '', sourcePhotoIds: [], uncertainty: ''}]})}>Add furniture</button>
@@ -105,9 +115,9 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
       <label className="review-check"><input type="checkbox" checked={geometry.door.confirmed} onChange={event => editDoor({confirmed: event.target.checked})} /> I checked the doorway clearance.</label>
     </fieldset>
     <div className="build-layout-action">
-      <div><h3>Bring your room into the editor</h3><p className="muted">Photo positions and unmeasured furniture sizes are estimates. You can drag, resize and rotate every item in the 2D plan. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
+      <div><h3>Bring your room into the editor</h3><p className="muted">Use photo footprints or enter and confirm measurements. You can drag and rotate your furniture in the 2D plan. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
       <button className="btn btn-primary" disabled={disabled || !!buildProblem} onClick={onBuild}>{hasLayout ? layoutStale ? 'Update editable layout' : 'Rebuild starting layout' : 'Build editable layout'}</button>
-      <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(item => validPlacement(item.placement)).length} of ${inventory.length} items have photo placement estimates. Items without estimates will be placed in available space for you to position.`}</p>
+      <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(photoPlacement).length} of ${inventory.length} items have photo placement estimates. Measured items without a photo position are placed in available space for you to position.`}</p>
     </div>
     {problem && <p className="app-note mt-3 mb-0" role="status">{problem}</p>}
   </section>;

@@ -1,23 +1,29 @@
 import {z} from 'zod';
 import {ApiError} from './errors.js';
+import {validOutline} from '../../shared/layout-geometry.js';
 // Shared bounded DTOs reject unknown fields before persistence or inference.
 const text = (max = 1000) => z.string().max(max);
 export const identifier = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const sourceId = z.string().min(1).max(512);
 const lines = z.array(text()).max(30);
-const placement = z.strictObject({x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), depth: z.number().positive().max(1), angle: z.union([z.literal(0), z.literal(90)])})
+const unit = z.number().min(0).max(1);
+const outline = z.array(z.strictObject({x: unit, y: unit})).min(3).max(12);
+const placement = z.strictObject({x: unit, y: unit, width: z.number().positive().max(1), depth: z.number().positive().max(1), angle: z.union([z.literal(0), z.literal(90)]), outline: outline.nullable().optional()})
   .refine(value => value.x + value.width <= 1.000001 && value.y + value.depth <= 1.000001);
 const observedItem = z.strictObject({id: identifier, name: text(120), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
 // Model observations and user measurements have distinct validation boundaries.
 export const inventorySchema = z.array(observedItem).max(100);
-const reviewedInventory = z.array(observedItem.extend({dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})).max(100);
+const reviewedInventory = z.array(observedItem.extend({dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
+  .refine(item => item.placement?.outline === undefined || validOutline(item.placement.outline))).max(100);
 export const photoSchema = z.strictObject({furniture: inventorySchema, uncertainties: lines});
 export const audioSchema = z.strictObject({transcript: text(12000), goals: lines, retain: lines, changes: lines, priorities: lines, measurements: lines});
 const dimension = z.number().min(.2).max(20);
 const distance = z.number().min(0).max(20);
 const geometry = z.strictObject({width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
 const room = z.strictObject({width: dimension, depth: dimension});
-const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]), color: z.string().regex(/^#[0-9a-f]{6}$/i)})).min(1).max(100);
+const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance,
+  width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i), outline: outline.refine(validOutline).optional()})).min(1).max(100);
 const layout = z.strictObject({source: z.literal('photo-estimate'), analysisId: identifier,
   door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20)}),
   startingRoom: room, startingItems: layoutItems, photoPlacementCount: z.number().int().min(0).max(100), estimatedSizeCount: z.number().int().min(0).max(100),
