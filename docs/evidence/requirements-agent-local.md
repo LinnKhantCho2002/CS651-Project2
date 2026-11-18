@@ -13,6 +13,9 @@ npm run check
 
 npm run test:requirements
 # 5 tests passed
+
+.tools/adk-venv/bin/python -c "from agents.requirements_agent.agent import create_agent; print(type(create_agent()).__name__)"
+# LlmAgent
 ```
 
 The backend integration test named `requirements action reads the saved reviewed
