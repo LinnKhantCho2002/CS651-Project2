@@ -67,6 +67,10 @@ test('starting layout and analysis inputs are independent snapshots for comparis
   assert.equal(layoutSignature(source), signature);
   source.inventory[0].name = 'Standing desk'; assert.notEqual(layoutSignature(source), signature);
 });
+test('starting layout signature changes when the analysis changes', () => {
+  const source = review();
+  assert.notEqual(layoutSignature(source), layoutSignature({...source, analysisId: 'different-analysis'}));
+});
 test('placement validation rejects non-finite geometry, overflow, zero-size and unsupported rotations', () => {
   for (const patch of [{x: NaN}, {width: 0}, {x: .9, width: .2}, {angle: 45}, {depth: -1}]) assert.ok(!validPlacement({...entry().placement, ...patch}));
 });

@@ -232,6 +232,16 @@ async function run(engine, browserType, options) {
     const doorway = canvas.getByLabel('Confirmed doorway clearance').locator('rect');
     assert.equal(await doorway.getAttribute('x'), '560');
     assert.equal(await doorway.getAttribute('y'), '360');
+    // Reset must not silently discard a pending doorway measurement edit.
+    await page.getByLabel('Door area X (m)', {exact: true}).fill('4.6');
+    assert.equal(await page.getByLabel('I checked the doorway clearance.').isChecked(), false);
+    await button('Reset layout').click();
+    await valueEquals(page.getByLabel('Door area X (m)', {exact: true}), '4.6');
+    assert.equal(await page.getByLabel('I checked the doorway clearance.').isChecked(), false);
+    // Restore the reviewed doorway so the remainder of the fixture follows
+    // the normal saved-project flow.
+    await page.getByLabel('Door area X (m)', {exact: true}).fill('5.2');
+    await page.getByLabel('I checked the doorway clearance.').check();
     await valueEquals(page.getByLabel('Width (m)', {exact: true}), '1.6');
     await valueEquals(page.getByLabel('Depth (m)', {exact: true}), '0.7');
     const desk = canvas.locator('[data-item="fixture-desk"]');
@@ -263,18 +273,15 @@ async function run(engine, browserType, options) {
     assert.equal(await desk.getAttribute('data-x'), editedX);
     page.once('dialog', dialog => dialog.accept()); await button('Update editable layout').click();
     assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
-    await button('Reset layout').click();
     await page.getByLabel('Room width (m)', {exact: true}).fill('7');
     await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '7');
     assert.equal(await page.getByLabel('I checked the room dimensions.').isChecked(), false);
     assert.ok(await button('Update editable layout').isDisabled());
-    await button('Starting estimate').click();
+    await button('Reset layout').click();
     await valueEquals(page.getByLabel('Room width (m)', {exact: true}), '6');
-    await button('Your layout').click();
-    await valueEquals(page.getByLabel('Room width (m)', {exact: true}), '7');
-    await page.getByLabel('Room width (m)', {exact: true}).fill('6');
     await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '6');
-    await page.getByLabel('I checked the room dimensions.').check();
+    assert.equal(await page.getByLabel('I checked the room dimensions.').isChecked(), true);
+    assert.equal(await page.getByLabel('Room goals', {exact: false}).inputValue(), 'Keep a clear path to the door');
     await page.locator('#room-canvas-section').screenshot({path: join(output, `${engine}-photo-layout-fixture.png`)});
     await button('Save project').click(); await shown('Saved Fixture living room.');
     assert.equal(projects.size, 1);

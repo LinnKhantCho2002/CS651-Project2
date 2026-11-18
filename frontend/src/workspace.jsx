@@ -85,7 +85,37 @@ function Workspace(){
  function update(id,patch){setItems(old=>old.map(i=>i.id===id?clamp({...i,...patch},room):i));setNotice('');markDirty()}
  function resize(patch){const next={...room,...patch};setRoom(next);setItems(old=>old.map(i=>clamp(i,next)));if(!layoutContext){setOriginalRoom(next);setOriginal(old=>old.map(i=>clamp(i,next)))}else{setReview(previous=>previous?{...previous,geometry:{...previous.geometry,...next,confirmed:false}}:previous)}setNotice('Room dimensions updated. Check doorway clearance and furniture sizes.');markDirty()}
  function calibrate(width){const sofa=items.find(i=>i.id==='sofa');if(!sofa)return;const ratio=width/sofa.width;const scale=list=>list.map(i=>({...i,x:round(i.x*ratio),y:round(i.y*ratio),width:round(i.width*ratio),depth:round(i.depth*ratio)}));setRoom(r=>({width:round(r.width*ratio),depth:round(r.depth*ratio)}));setOriginalRoom(r=>({width:round(r.width*ratio),depth:round(r.depth*ratio)}));setItems(scale);setOriginal(scale);setNotice('Floor plan rescaled using your sofa measurement.');markDirty()}
- function reset(){setRoom({...originalRoom});setItems(clone(original));setMode('edit');setNotice('Restored the starting layout.');markDirty()}
+ function reset(){
+   setRoom({...originalRoom});
+   setItems(clone(original));
+   const reviewBelongsToLayout = !review || !layoutContext || review.analysisId === layoutContext.analysisId;
+   if (layoutContext && !reviewBelongsToLayout) {
+     // The canvas can be reset independently, but a newer analysis owns its
+     // measurements. Do not replace those measurements with the old layout's
+     // geometry or confirmation state.
+     setMode('edit');
+     setNotice('Restored the starting layout. The newer room review was kept for review.');
+     markDirty();
+     return;
+   }
+   const sameDoor = review && layoutContext && ['x', 'y', 'width', 'depth'].every(key => review.geometry.door[key] === layoutContext.door[key]) && review.geometry.door.confirmed;
+   const keptDoorwayEdit = !!(review && layoutContext && !sameDoor);
+   if (layoutContext) {
+     setReview(previous => {
+       if (!previous) return previous;
+       // A doorway edit is a reviewed measurement, not canvas state. Keep a
+       // pending edit visible instead of silently replacing it with the
+       // starting estimate; the unchecked state makes it explicit that it
+       // must be confirmed again before saving or rebuilding.
+       const currentDoorMatchesStart = ['x', 'y', 'width', 'depth'].every(key => previous.geometry.door[key] === layoutContext.door[key]) && previous.geometry.door.confirmed;
+       return {...previous, geometry: {...previous.geometry, width: originalRoom.width, depth: originalRoom.depth, confirmed: true,
+         door: currentDoorMatchesStart ? {...layoutContext.door, confirmed: true} : {...previous.geometry.door, confirmed: false}}};
+     });
+   }
+   setMode('edit');
+   setNotice(keptDoorwayEdit ? 'Restored the starting layout. Pending doorway edits were kept for review.' : 'Restored the starting layout.');
+   markDirty();
+ }
  function suggest(){setMode('edit');setItems(old=>old.map(i=>i.id==='side'?clamp({...i,x:1.12*room.width/4.8,y:.62*room.depth/4},room):i));setSelected('side');setNotice('Moved the side table out of the door area. Keep adjusting the layout to suit you.');markDirty()}
 
  // Keep a failed request recoverable and discard responses from a canceled workspace.
