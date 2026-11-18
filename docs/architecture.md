@@ -1,6 +1,6 @@
 # Local architecture and extension points
 
-The local implementation follows the Roomwise proposal's existing-source approach. It keeps `RoomCanvas`, `FurnitureItem`, `NumericField`, `MeasurementPanel`, `checkLayout`, `SavedLayout`, navigation, and assets. The Sprint 2 client adds recording, review, and authenticated project controls beside that editor. The existing Save layout action remains a tab preview; Save project requires a successful API response. Imported photos and reviewed observations do not generate furniture positions.
+The local implementation follows the Roomwise proposal's existing-source approach. It keeps `RoomCanvas`, `FurnitureItem`, `NumericField`, `MeasurementPanel`, `checkLayout`, `SavedLayout`, navigation, and assets. The Sprint 2 client adds recording, review, and authenticated project controls beside that editor. The existing Save layout action remains a tab preview; Save project requires a successful API response. Reviewed photo placements can build a provisional starting layout; suggested rearrangements use a separate preview/apply workflow.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
   API -->|create / poll / list / image bytes / delete| Picker[Google Photos Picker]
   API --> Store[Ephemeral per-user token/session store]
   API --> Gemini[Vertex Gemini photo and audio analysis]
-  API -. later .-> ADK[Requirements / Layout / Explanation agents]
+  API --> ADK[Requirements / Layout / Explanation agents]
   API --> Firestore[Owned projects, original analyses and corrections]
 ```
 
@@ -25,13 +25,13 @@ The current root `npm` workspaces provide separate frontend/backend packages wit
 | VoiceBriefRecorder | Implemented client microphone, playback, re-recording, and cleanup; encoded server validation implemented | Fresh audio required for analysis; cap duration/size; client limits are not security controls |
 | Analyses + AnalysisReviewPanel | Actual owned photo bytes and validated audio processed by Gemini; results reviewed before save | Credentials server-side; schema validation; source-image references; represent uncertainty |
 | Projects + ProjectHistory | Account-owned Firestore CRUD with original analysis provenance, corrections and recursive deletion | Ownership on every operation; explicit delete; recursive child cleanup; no browser fallback storage |
-| Planning + PlanningStatus | Pinned supported ADK package; sequential Requirements, Layout, Explanation agents | Current SDK/version feasibility check before installation; job status for slow work |
+| Planning + RecommendationPanel | Official pinned ADK Workflow: Requirements, Layout, Explanation agents | Owned source, request deadline, usage caps, independent geometry and explicit apply/save |
 | validateLayout | Shared deterministic bounds/overlap/confirmed door checks | Extend the original `checkLayout`; model output cannot override validation or user identity |
 | RecommendationPanel | Reasons, unresolved conflicts, prioritized action list | Ground output in reviewed inputs; explicit user action saves a version |
 | Telemetry | GA4 client/server events, authenticated frontend-error intake, Cloud Logging | No raw photos/audio/tokens; define completion/save/repeat-use denominators before collection |
 | Admin | Optional protected UI and customer route if instructor scope requires it | Verified custom claim; server secrets; no plaintext credential form in frontend |
 
-GenAI SDK/model and Firestore are now implemented after billing, IAM, API and live-service checks. ADK planning remains deferred and returns authenticated 501 responses. Analysis limits bound provider usage; no model credentials are included in the browser. Server-to-server GA4 delivery additionally requires the private Measurement Protocol secret; see the current integration evidence for configuration blockers.
+GenAI SDK/model and Firestore are now implemented after billing, IAM, API and live-service checks. ADK layout suggestions are available through authenticated POST /api/plans when enabled; immutable per-project [plan history](plan-history.md) supports saving, viewing and reopening versions. Analysis limits bound provider usage; no model credentials are included in the browser. Server-to-server GA4 delivery additionally requires the private Measurement Protocol secret; see the current integration evidence for configuration blockers.
 
 ## Deployment/storage boundary
 
@@ -47,4 +47,6 @@ Real testing in the in-app browser exposed popup and cross-site storage limitati
 
 ## Photo-estimated starting layout
 
-The photo-to-layout feature extends the integrated Gemini photo schema and Firestore project DTO rather than replacing their routes or credentials. Reviewed normalized footprints scale to confirmed room dimensions; explicit measured sizes override estimates. Deterministic client geometry checks show bounds, overlap and user-confirmed doorway conflicts. The current canvas and starting comparison persist through the existing ProjectStore transaction. Existing GA4 and authenticated error reporting remain wired. This is a provisional existing-room estimate; ADK rearrangement remains separate.
+The photo-to-layout feature extends the integrated Gemini photo schema and Firestore project DTO rather than replacing their routes or credentials. Reviewed normalized footprints scale to confirmed room dimensions; explicit measured sizes override estimates. Deterministic client geometry checks show bounds, overlap and user-confirmed doorway conflicts. The current canvas and starting comparison persist through the existing ProjectStore transaction. Existing GA4 and authenticated error reporting remain wired. This is a provisional existing-room estimate; ADK rearrangement runs separately through [layout suggestions](layout-suggestions.md).
+
+The pinned official ADK Workflow runs three agents via the existing Vertex client, with shared deterministic validation between Layout and Explanation. It has no tools or cloud-write permissions. Request-scoped sessions are discarded, and project persistence remains an explicit existing API action. See [planner design and limits](layout-suggestions.md).

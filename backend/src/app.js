@@ -10,11 +10,15 @@ import {ProjectStore} from './services/projects.js';
 import {GeminiService} from './services/gemini.js';
 import {Telemetry, requestTelemetry, logEvent} from './services/telemetry.js';
 import {workspaceRoutes} from './routes/workspace.js';
+import {planningRoutes} from './routes/plans.js';
+import {planHistoryRoutes} from './routes/plan-history.js';
+import {LayoutPlanner} from './services/planner.js';
 
-export function createApp({config = readConfig(), verifyToken, photosService, signInService, projectStore, modelService, telemetryService, readAudio} = {}) {
+export function createApp({config = readConfig(), verifyToken, photosService, signInService, projectStore, modelService, plannerService, telemetryService, readAudio} = {}) {
   const app = express(), photos = photosService || new PhotosService(config);
   const signIn = signInService || new GoogleSignInService(config);
   const store = projectStore || new ProjectStore(config), model = modelService || new GeminiService(config), telemetry = telemetryService || new Telemetry(config);
+  const planner = plannerService || new LayoutPlanner(config, {model});
   app.disable('x-powered-by');
   app.use(helmet({
     // Firebase popup sign-in needs access to the cross-origin window.
@@ -82,6 +86,8 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
   app.delete('/api/photos/sessions/:id', async (req, res) => {await photos.remove(req.user.uid, req.params.id); res.status(204).end();});
   const later = feature => (req, res, next) => next(new ApiError(501, 'NOT_IMPLEMENTED', `${feature} is planned for a later sprint.`));
   app.use('/api', workspaceRoutes({config, photos, store, model, telemetry, readAudio}));
+  app.use('/api', planningRoutes({config, store, planner, telemetry}));
+  app.use('/api', planHistoryRoutes({store, telemetry}));
   const errorReports = new Map();
   app.post('/api/client-errors', (req, res, next) => {
     const now = Date.now();
@@ -93,7 +99,7 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
     if (Object.keys(req.body || {}).some(key => !['kind', 'stage'].includes(key)) || !['runtime', 'unhandled_rejection', 'operation'].includes(kind) || !['workspace', 'photos', 'analysis', 'projects', 'recorder'].includes(stage)) return next(new ApiError(400, 'INVALID_ERROR_REPORT', 'Error report was invalid.'));
     logEvent('frontend_error', {kind, stage, requestId: req.requestId}); res.status(204).end();
   });
-  app.use('/api/plans', later('ADK planning and plan history'));
+  app.use('/api/plans', later('Saved plan history'));
   app.use('/api/admin', requireAdmin, later('Administrator tools'));
   app.use('/api', (req, res, next) => next(new ApiError(404, 'NOT_FOUND', 'API route was not found.')));
   app.use(express.static(fileURLToPath(new URL('../../frontend/dist', import.meta.url))));
