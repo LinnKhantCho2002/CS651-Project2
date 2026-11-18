@@ -47,13 +47,14 @@ npm start      # Serve the built application without file watchers
 
 | Path | Purpose |
 | --- | --- |
-| `frontend/src/workspace.jsx` | Reused Project 1 editor, SVG room canvas, measurements, comparison, tab-local save |
+| `frontend/src/workspace.jsx` | Reused Project 1 editor, SVG room canvas, measurements, comparison, saved-layout navigation |
 | `frontend/src/components.jsx`, `public/` | Reused branding, navigation, static pages, CSS, and assets |
 | `frontend/src/auth.jsx`, `login.jsx` | Firebase Google sign-in, sign-out, account state, authenticated API client |
 | `frontend/src/PhotoImportPanel.jsx` | Separate Photos connection, selection, polling, image previews, and recovery |
 | `frontend/src/VoiceBriefRecorder.jsx` | Fresh microphone capture, local playback, and recording cleanup |
 | `frontend/src/AnalysisReviewPanel.jsx` | Review and correct returned furniture, voice brief, and room measurements |
 | `frontend/src/ProjectHistory.jsx`, `workspace-api.js` | Authenticated project controls and the implemented Sprint 2 API adapter |
+| `frontend/src/PlanHistoryScreen.jsx`, `backend/src/routes/plan-history.js` | Unified My saved layouts screen, project-linked versions, explanations and explicit editor restore |
 | `backend/src/app.js`, `server.js` | Express routes, static hosting, security headers, and process lifecycle |
 | `backend/src/middleware/auth.js` | Firebase ID-token verification and server-side admin claim check |
 | `backend/src/services/google-signin.js` | Identity OAuth, PKCE/nonces, short-lived one-use Firebase credential handoff |
@@ -78,10 +79,14 @@ OAuth remains in **Testing**. The education and personal test accounts are enrol
 
 The frontend was copied from [CS651-Project1-Part3](https://github.com/LinnKhantCho2002/CS651-Project1-Part3), commit `62cbaa9219ada695c1e22488b97cb237e9cc9e82`. The original room canvas, furniture controls, measurement panel, shared components, static content, and assets are retained. The guest credential form is replaced with Firebase sign-in. The original source README and asset attribution are retained in [project1-source.md](docs/project1-source.md). Project 1 descends from Sean Farmer's Launchpad starter.
 
-The Sprint 2 integration adds fresh voice capture, actual Gemini photo/audio analysis, reviewed corrections and account-owned Firestore CRUD alongside the original editor. [Current API](docs/api.md#sprint-2-implemented-contract), [Sprint 2 verification](docs/sprint-2.md), and [required wiki source pages](docs/wiki/README.md) distinguish implementation from remaining live-user, Analytics-console and documentation-access gates. ADK planning remains deferred.
+The Sprint 2 integration adds fresh voice capture, actual Gemini photo/audio analysis, reviewed corrections and account-owned Firestore CRUD alongside the original editor. [Current API](docs/api.md#sprint-2-implemented-contract), [Sprint 2 verification](docs/sprint-2.md), and [required wiki source pages](docs/wiki/README.md) distinguish implementation from remaining live-user, Analytics-console and documentation-access gates. ADK suggestions are available when enabled; immutable per-project [plan history](docs/plan-history.md) supports saving, viewing and reopening versions.
 
 Photo tokens and Picker sessions currently live in process memory. They expire on restart and are unsuitable for multiple backend instances. Do not treat this as durable storage or a production deployment. Credentials, OAuth tokens, raw media, and local environment files must stay out of Git and logs.
 
 ## Photo-estimated editable layout
 
 The review screen can now build an editable starting layout from photo placement estimates, confirmed room/door geometry and corrected furniture sizes. The original estimate remains available for comparison. Existing Firestore saving persists the current layout and starting snapshot; Vertex/ADC and analytics continue through the integrated Sprint 2 services. See [photo layout](docs/photo-layout.md) for the workflow and estimate boundary.
+
+## Suggested arrangements
+
+The signed-in editor can preview a suggested arrangement from the current room and reviewed goals, compare it, explicitly apply or undo it, then save through existing project storage. The official ADK workflow uses the same Vertex/ADC model and independent geometry checks. Enable `PLANNING_ENABLED=true` when ready; see [layout suggestions](docs/layout-suggestions.md) for setup, limits and live-verification scope.

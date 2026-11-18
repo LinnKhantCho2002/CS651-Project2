@@ -1,0 +1,30 @@
+{
+  "id": "room-conflict",
+  "review": {
+    "analysisId": "analysis-conflict",
+    "inventory": [
+      {
+        "id": "desk",
+        "name": "Desk",
+        "observation": "Large desk",
+        "sourcePhotoIds": ["photo-1"],
+        "uncertainty": "",
+        "dimensions": {"width": 5, "depth": 0.7, "confirmed": true}
+      }
+    ],
+    "audio": {
+      "transcript": "Keep the desk, remove the desk.",
+      "goals": ["Make the room usable"],
+      "retain": ["Keep the desk"],
+      "changes": ["Remove the desk"],
+      "priorities": [],
+      "measurements": []
+    },
+    "geometry": {
+      "width": 4,
+      "depth": 3.5,
+      "confirmed": true,
+      "door": {"x": 0, "y": 2.6, "width": 0.9, "depth": 0.9, "confirmed": true}
+    }
+  }
+}

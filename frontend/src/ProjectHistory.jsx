@@ -3,11 +3,12 @@ import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 
 // The authenticated API is the only source of durable projects. Drafts stay in memory.
-export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disabled}) {
+export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
   const [projects, setProjects] = useState([]), [currentId, setCurrentId] = useState(null), [name, setName] = useState('');
   const [savedName, setSavedName] = useState(''), [busy, setBusy] = useState('loading'), [error, setError] = useState('');
   const [message, setMessage] = useState(''), [confirm, setConfirm] = useState(null);
   const active = useRef(null);
+  useEffect(() => {onBusy?.(!!busy || !!confirm); return () => onBusy?.(false);}, [busy, confirm, onBusy]);
   const unsaved = dirty || name !== savedName;
 
   async function run(label, action) {
@@ -22,13 +23,13 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     const next = await workspaceApi.list(signal);
     if (!signal.aborted) setProjects(next);
   });
-  useEffect(() => {refresh(); return () => active.current?.abort();}, []);
+  useEffect(() => {refresh(); return () => active.current?.abort();}, [refreshKey]);
 
-  function open(project) {
+  function open(project, history = false) {
     return run('opening', async signal => {
       const loaded = await workspaceApi.get(project.id, signal);
       if (signal.aborted) return;
-      setCurrentId(loaded.id); setName(loaded.name); setSavedName(loaded.name); onOpen(loaded);
+      setCurrentId(loaded.id); setName(loaded.name); setSavedName(loaded.name); onOpen(loaded); if (history) onHistory();
       setMessage(`Opened ${loaded.name}.`);
     });
   }
@@ -50,6 +51,15 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
       setMessage(`Saved ${saved.name}. You can reopen it after signing in again.`);
     });
   }
+  function generateRequirements() {
+    if (unsaved || !currentId) return;
+    return run('generating', async signal => {
+      const project = await workspaceApi.generateRequirements(currentId, signal);
+      if (signal.aborted) return;
+      onRequirements(project);
+      setMessage(project.requirements.status === 'ready' ? 'Requirements generated and saved.' : 'Review the requirements conflicts below.');
+    });
+  }
   function remove(project) {
     return run('deleting', async signal => {
       await workspaceApi.remove(project.id, signal);
@@ -66,20 +76,24 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     const action = confirm; setConfirm(null);
     if (action.type === 'delete') remove(action.project);
     if (action.type === 'open') open(action.project);
+    if (action.type === 'history') open(action.project, true);
     if (action.type === 'new') startNew();
   }
   const locked = !!(busy || confirm || disabled);
   return <section className="panel project-history" aria-labelledby="projects-title">
-    <div className="eyebrow">YOUR PROJECTS</div><h2 id="projects-title">Keep a room for next time.</h2>
-    <p className="muted">Save the current layout and any reviewed analysis to your account. Opening a project restores its saved information.</p>
+    <div className="eyebrow">YOUR PROJECTS</div><h2 id="projects-title">My saved layouts</h2>
+    <p className="muted">Save your current room as a project. Open a saved project to edit it or select its version history.</p>
     <form onSubmit={save} className="project-form">
       <label className="form-label">Project name<input className="form-control" maxLength={80} required value={name} onChange={event => setName(event.target.value)} disabled={locked} /></label>
       <button className="btn btn-primary" disabled={locked}>{busy === 'saving' ? 'Saving…' : currentId ? 'Update project' : 'Save project'}</button>
+      {currentId&&canGenerate&&<button className="btn btn-outline-primary" type="button" disabled={locked || unsaved} onClick={generateRequirements}>
+        {busy === 'generating' ? 'Generating requirements…' : 'Generate requirements'}
+      </button>}
       <button className="btn btn-outline-primary" type="button" disabled={locked} onClick={() => unsaved ? setConfirm({type: 'new'}) : startNew()}>New project</button>
     </form>
     {unsaved && <p className="small muted mt-2 mb-0">There are unsaved changes in this room.</p>}
     {confirm && <div className="review-uncertainty mt-3" role="group" aria-label="Confirm project action">
-      <p>{confirm.type === 'delete' ? `Delete “${confirm.project.name}” and its saved analysis?` : 'Replace this draft? Unsaved changes will be lost.'}</p>
+      <p>{confirm.type === 'delete' ? `Delete “${confirm.project.name}” and all its saved analyses and plan versions?` : 'Replace this draft? Unsaved changes will be lost.'}</p>
       <div className="photo-actions"><button className="btn btn-outline-primary" onClick={() => setConfirm(null)}>Cancel</button><button className="btn btn-primary" onClick={approve}>{confirm.type === 'delete' ? 'Delete project permanently' : 'Discard changes and continue'}</button></div>
     </div>}
     <div className="project-list-heading"><h3>Saved projects</h3><button className="btn btn-outline-primary btn-sm" onClick={refresh} disabled={locked}>Refresh projects</button></div>
@@ -89,7 +103,7 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     {!busy && !error && !projects.length && <p className="muted mb-0">You haven’t saved any projects yet.</p>}
     {projects.length > 0 && <ul className="project-list">{projects.map(project => <li key={project.id}>
       <div><strong>{project.name}</strong>{project.id === currentId && <span className="small muted"> · Open</span>}</div>
-      <div className="photo-actions"><button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Open ${project.name}`} onClick={() => unsaved ? setConfirm({type: 'open', project}) : open(project)}>Open</button><button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Delete ${project.name}`} onClick={() => setConfirm({type: 'delete', project})}>Delete</button></div>
+      <div className="photo-actions">{onHistory&&<button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`History for ${project.name}`} onClick={() => unsaved ? setConfirm({type: 'history', project}) : open(project, true)}>History</button>}<button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Open ${project.name}`} onClick={() => unsaved ? setConfirm({type: 'open', project}) : open(project)}>Open</button><button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Delete ${project.name}`} onClick={() => setConfirm({type: 'delete', project})}>Delete</button></div>
     </li>)}</ul>}
   </section>;
 }

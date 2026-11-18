@@ -63,3 +63,11 @@ Keep `APP_ORIGIN` aligned and use Secure cookies on HTTPS. After deployment, ver
 [Runtime service-account check](evidence/sprint-2/runtime-service-account.json) proved native ffprobe decoding, Firestore access/cleanup and actual Gemini photo inference using production ADC. [Signed-in browser checks](evidence/sprint-2/deployed-browser.json) proved actual account-owned project create, reload/reopen, update, database-console fields and cleanup. A controlled stale-project 404 produced a safe frontend error in [Cloud Logging](evidence/sprint-2/client-error-logging.json), followed by a successful project-list refresh. Only the newly created verification record was removed.
 
 GA4 client configuration is enabled; the server secret/report receipts are still blocked by university Analytics-console access. New-photo/fresh-physical-microphone analysis and two actual teammate workflows are separate pending gates. Photos connections are ephemeral and require reconnecting after deployment. [Complete scope and remaining work](sprint-2.md).
+
+## Suggested layout rollout
+
+The planner uses the existing image, Vertex/ADC and Firestore IAM. The Dockerfile includes `shared/` in both stages. Set `PLANNING_ENABLED=true` when ready for live acceptance; it defaults to false. `PLANNING_DAILY_LIMIT` defaults to 5 (maximum 10), with 3/account/day and at most three model calls/attempt. Existing Firebase/Photos/Analytics secrets stay unchanged. Test preview, apply/undo, save/reopen, ownership and older-project compatibility after deployment. Fixtures do not establish live layout quality. See [layout suggestions](layout-suggestions.md).
+
+## Plan history retention
+
+History uses existing backend Firestore permissions. Enable TTL on collection group `planningDrafts`, field `expiresAt`, to remove abandoned 24-hour structured suggestion receipts; logical expiry is independently enforced. Saved versions and adopted recommendations remain under the owned project until it is deleted. See [Plan history](plan-history.md) for storage and acceptance checks.

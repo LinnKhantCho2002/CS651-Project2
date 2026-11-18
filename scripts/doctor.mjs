@@ -14,6 +14,7 @@ catch {console.log('Frontend build: missing; run npm run build');}
 console.log('Photos sessions/tokens are held in memory for this local prototype.');
 console.log(`Firestore enabled: ${config.databaseEnabled}; model enabled: ${config.model.enabled}; model: ${config.model.name}. Flags are not live readiness checks.`);
 console.log(`GA4 client configured: ${Boolean(config.ga4.measurementId)}; server secret configured: ${Boolean(config.ga4.apiSecret)}.`);
+console.log(`Layout suggestions enabled: ${config.planning.enabled}; global daily limit: ${config.planning.dailyLimit}. Uses the existing Vertex/ADC model.`);
 try {
   await promisify(execFile)(process.env.FFPROBE_PATH || 'ffprobe', ['-version'], {windowsHide: true, timeout: 5000, maxBuffer: 16000});
   console.log('Audio reader (ffprobe): available.');
