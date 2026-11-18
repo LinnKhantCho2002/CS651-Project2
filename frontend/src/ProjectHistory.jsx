@@ -52,6 +52,7 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, onRequirements
   }
   function generateRequirements() {
     if (!currentId) {setError('Save the reviewed project before generating requirements.'); return;}
+    if (unsaved) {setError('Save your current draft before generating requirements.'); return;}
     return run('generating', async signal => {
       const saved = await workspaceApi.generateRequirements(currentId, signal);
       if (signal.aborted) return;
@@ -83,7 +84,7 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, onRequirements
     <form onSubmit={save} className="project-form">
       <label className="form-label">Project name<input className="form-control" maxLength={80} required value={name} onChange={event => setName(event.target.value)} disabled={locked} /></label>
       <button className="btn btn-primary" disabled={locked}>{busy === 'saving' ? 'Saving…' : currentId ? 'Update project' : 'Save project'}</button>
-      {currentId && <button className="btn btn-outline-primary" type="button" disabled={locked} onClick={generateRequirements}>{busy === 'generating' ? 'Generating…' : 'Generate requirements'}</button>}
+      {currentId && <button className="btn btn-outline-primary" type="button" disabled={locked || unsaved} onClick={generateRequirements}>{busy === 'generating' ? 'Generating…' : 'Generate requirements'}</button>}
       <button className="btn btn-outline-primary" type="button" disabled={locked} onClick={() => unsaved ? setConfirm({type: 'new'}) : startNew()}>New project</button>
     </form>
     {unsaved && <p className="small muted mt-2 mb-0">There are unsaved changes in this room.</p>}

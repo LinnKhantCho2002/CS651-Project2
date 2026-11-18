@@ -38,6 +38,25 @@ class RequirementsAgentTest(unittest.TestCase):
         self.assertIn("missing-door-width", conflict_ids)
         self.assertIn("missing-size-0-depth", conflict_ids)
 
+    def test_blank_lines_keep_original_source_indexes_and_non_conflicting_changes(self):
+        project = self.load("normal.json")
+        project["review"]["audio"]["goals"] = ["", "Keep a clear path"]
+        project["review"]["audio"]["retain"] = ["Keep the desk"]
+        project["review"]["audio"]["changes"] = ["", "Remove the chair"]
+        result = build_requirements(project)
+        self.assertEqual(result["status"], "ready")
+        paths = {path for item in result["mustHaves"] + result["preferences"] for path in item["sourcePaths"]}
+        self.assertIn("review.audio.goals[1]", paths)
+        self.assertIn("review.audio.changes[1]", paths)
+        self.assertFalse(any("retain-change" in item["id"] for item in result["conflicts"]))
+
+    def test_valid_max_length_line_is_accepted(self):
+        project = self.load("normal.json")
+        project["review"]["audio"]["changes"] = ["x" * 1000]
+        result = build_requirements(project)
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["preferences"][0]["statement"]), 1018)
+
 
 if __name__ == "__main__":
     unittest.main()

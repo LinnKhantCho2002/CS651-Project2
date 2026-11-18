@@ -25,7 +25,7 @@ const layout = z.strictObject({source: z.literal('photo-estimate'), analysisId: 
   reviewSignature: text(120000).optional(),
 });
 const sourcePath = z.string().min(1).max(240);
-const requirement = z.strictObject({id: identifier, statement: text(1000), sourcePaths: z.array(sourcePath).min(1).max(20)});
+const requirement = z.strictObject({id: identifier, statement: text(1200), sourcePaths: z.array(sourcePath).min(1).max(20)});
 const conflict = z.strictObject({id: identifier, message: text(1000), sourcePaths: z.array(sourcePath).min(1).max(20), resolution: z.literal('user_review_required')});
 export const requirementsSchema = z.strictObject({version: z.literal(1), status: z.enum(['ready', 'needs_resolution']), constraints: z.array(requirement).max(100), mustHaves: z.array(requirement).max(100), preferences: z.array(requirement).max(100), conflicts: z.array(conflict).max(100)});
 export const projectSchema = z.strictObject({

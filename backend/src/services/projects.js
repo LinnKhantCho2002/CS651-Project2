@@ -46,13 +46,24 @@ export class ProjectStore {
         stage = await transaction.get(staged); saved = await transaction.get(original);
         if (!saved.exists && (!stage.exists || stage.data().expiresAt.toMillis() <= this.now())) throw new ApiError(409, 'ANALYSIS_EXPIRED', 'This analysis is no longer available. Analyze your inputs again before saving.');
       }
-      transaction.set(ref, {...body, updatedAt, createdAt: existing.data()?.createdAt || updatedAt});
+      const persisted = {...body};
+      if (existing.exists && JSON.stringify(existing.data().review || null) !== JSON.stringify(body.review || null)) delete persisted.requirements;
+      transaction.set(ref, {...persisted, updatedAt, createdAt: existing.data()?.createdAt || updatedAt});
       if (staged && !saved.exists) {
         const {expiresAt, ...analysis} = stage.data();
         transaction.create(original, analysis); transaction.delete(staged);
       }
     });
     return this.get(uid, ref.id);
+  }
+  async updateRequirements(uid, id, requirements) {
+    const ref = this.project(uid, id), updatedAt = new Date(this.now()).toISOString();
+    await this.db().runTransaction(async transaction => {
+      const existing = await transaction.get(ref);
+      if (!existing.exists || existing.data().deleting) throw missing();
+      transaction.update(ref, {requirements, updatedAt});
+    });
+    return this.get(uid, id);
   }
   async remove(uid, id) {
     const ref = this.project(uid, id);

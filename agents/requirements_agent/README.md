@@ -34,6 +34,11 @@ Google ADK tooling. The offline normalizer remains the source-of-truth contract
 for fixture verification and must be used to validate any live model output
 before it is persisted.
 
+The application runner calls `run_agent`; the backend integration test injects a
+mocked ADK response, while the production adapter exposes `root_agent` with the
+same deterministic contract tool. This keeps local verification credential-free
+and makes the live provider boundary explicit.
+
 ## Persistence contract
 
 The result is accepted as the optional `requirements` property of a saved

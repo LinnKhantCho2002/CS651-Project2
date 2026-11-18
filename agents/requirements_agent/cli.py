@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 
 try:
-    from .core import build_requirements
+    from .agent import run_agent
 except ImportError:  # Direct `python agents/.../cli.py` invocation.
-    from core import build_requirements
+    from agent import run_agent
 
 
 def main() -> None:
@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="Optional output JSON path")
     args = parser.parse_args()
     raw = args.input.read_text() if str(args.input) != "-" else __import__("sys").stdin.read()
-    result = build_requirements(json.loads(raw))
+    result = run_agent(json.loads(raw))
     rendered = json.dumps(result, indent=2) + "\n"
     if args.output:
         args.output.write_text(rendered)

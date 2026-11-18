@@ -58,8 +58,7 @@ export function workspaceRoutes({config, photos, store, model, telemetry, requir
     const existing = await store.get(req.user.uid, req.params.id);
     if (!existing.review) throw new ApiError(422, 'REVIEW_REQUIRED', 'Review the room analysis before generating requirements.');
     const requirements = await requirementsAgent.run(existing);
-    const {id, updatedAt, ...body} = existing;
-    const project = await store.save(req.user.uid, id, {...body, requirements});
+    const project = await store.updateRequirements(req.user.uid, existing.id, requirements);
     await telemetry.event('requirements_generated', telemetry.context(req), {status: requirements.status});
     res.json({project});
   });

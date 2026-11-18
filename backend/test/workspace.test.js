@@ -17,6 +17,7 @@ async function fixture(t, overrides = {}) {
     list: async uid => [...rows.values()].filter(p => p.uid === uid).map(({uid, ...p}) => p),
     get: async (uid, id) => {const p = rows.get(id); if (!p || p.uid !== uid) throw new ApiError(404, 'PROJECT_NOT_FOUND', 'Missing'); const {uid: _, ...body} = p; return body;},
     save: async (uid, id, body) => {id ||= `room-${rows.size}`; if (rows.has(id) && rows.get(id).uid !== uid) throw new ApiError(404, 'PROJECT_NOT_FOUND', 'Missing'); rows.set(id, {uid, id, ...body}); return store.get(uid, id);},
+    updateRequirements: async (uid, id, requirements) => {const current = rows.get(id); if (!current || current.uid !== uid) throw new ApiError(404, 'PROJECT_NOT_FOUND', 'Missing'); rows.set(id, {...current, requirements, updatedAt: new Date().toISOString()}); return store.get(uid, id);},
     remove: async (uid, id) => {await store.get(uid, id); rows.delete(id);},
     reserveAnalysis: async uid => calls.push(['reserve', uid]), saveAnalysis: async (uid, result) => calls.push(['persist', uid, result]),
     getAnalysis: async () => {throw new ApiError(404, 'ANALYSIS_NOT_FOUND', 'Missing');},
@@ -45,7 +46,7 @@ test('project API validates strict payloads and passes only verified identity to
   assert.equal((await request(`/projects/${project.id}`, {method: 'DELETE'})).status, 204);
   assert.equal((await request(`/projects/${project.id}`)).status, 404);
 });
-test('requirements action reads the saved reviewed project and persists the agent result', async t => {
+test('requirements action reads the saved reviewed project and persists a mocked ADK result', async t => {
   const reviewed = {...draft, review: {analysisId: 'analysis-reviewed', inventory: [{id: 'desk', name: 'Desk', observation: 'By the window', sourcePhotoIds: ['p1'], uncertainty: ''}], audio: voice, geometry: {width: 4, depth: 4, confirmed: true, door: {x: 0, y: 0, width: 1, depth: 1, confirmed: true}}}};
   const generated = {version: 1, status: 'ready', constraints: [{id: 'room-width', statement: 'Room width is 4 m.', sourcePaths: ['review.geometry.width']}], mustHaves: [], preferences: [], conflicts: []};
   let received;

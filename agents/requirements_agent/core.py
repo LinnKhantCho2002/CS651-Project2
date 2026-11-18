@@ -10,8 +10,8 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _items(values: Any) -> list[str]:
-    return [_text(value) for value in values or [] if _text(value)]
+def _items(values: Any) -> list[tuple[int, str]]:
+    return [(index, text) for index, value in enumerate(values or []) if (text := _text(value))]
 
 
 def _req(identifier: str, statement: str, *paths: str) -> dict[str, Any]:
@@ -23,7 +23,8 @@ def _conflict(identifier: str, message: str, *paths: str) -> dict[str, Any]:
 
 
 def _terms(value: str) -> set[str]:
-    return {part for part in re.findall(r"[a-z0-9]+", value.lower()) if len(part) > 2}
+    stop_words = {"the", "keep", "retain", "remove", "discard", "replace", "get", "rid", "of"}
+    return {part for part in re.findall(r"[a-z0-9]+", value.lower()) if len(part) > 2 and part not in stop_words}
 
 
 def build_requirements(project: dict[str, Any]) -> dict[str, Any]:
@@ -100,20 +101,20 @@ def build_requirements(project: dict[str, Any]) -> dict[str, Any]:
     measurements = _items(audio.get("measurements"))
     if not any((goals, retain, changes, priorities, measurements)):
         conflicts.append(_conflict("missing-voice-brief", "The reviewed voice brief contains no usable goals, preferences, changes, priorities, or measurements.", "review.audio"))
-    for index, value in enumerate(goals):
+    for index, value in goals:
         must_haves.append(_req(f"goal-{index}", value, f"review.audio.goals[{index}]"))
-    for index, value in enumerate(retain):
+    for index, value in retain:
         must_haves.append(_req(f"retain-{index}", f"Retain: {value}", f"review.audio.retain[{index}]"))
-    for index, value in enumerate(changes):
+    for index, value in changes:
         preferences.append(_req(f"change-{index}", f"Requested change: {value}", f"review.audio.changes[{index}]"))
-    for index, value in enumerate(priorities):
+    for index, value in priorities:
         preferences.append(_req(f"priority-{index}", f"Prioritize: {value}", f"review.audio.priorities[{index}]"))
-    for index, value in enumerate(measurements):
+    for index, value in measurements:
         constraints.append(_req(f"spoken-measurement-{index}", f"Review spoken measurement before using it: {value}", f"review.audio.measurements[{index}]"))
 
-    for retain_index, retained in enumerate(retain):
+    for retain_index, retained in retain:
         retained_terms = _terms(retained)
-        for change_index, change in enumerate(changes):
+        for change_index, change in changes:
             if retained_terms & _terms(change) and any(word in change.lower() for word in ("remove", "discard", "replace", "get rid")):
                 conflicts.append(_conflict(f"retain-change-{retain_index}-{change_index}", f"The brief asks to retain and remove the same item: {retained} / {change}.", f"review.audio.retain[{retain_index}]", f"review.audio.changes[{change_index}]"))
 
