@@ -1,7 +1,14 @@
-import React from 'react';
+import React, {useId} from 'react';
 import {furnitureSize, layoutProblem, validPlacement} from './room-layout.js';
 
 const voiceFields = [['goals', 'Room goals'], ['retain', 'Furniture to keep'], ['changes', 'Changes to make'], ['priorities', 'Priorities'], ['measurements', 'Spoken measurements']];
+
+// Match the saved-project API's limits for each list in the voice brief.
+function voiceFieldProblem(label, lines) {
+  if (lines.length > 30) return `${label} can have at most 30 lines.`;
+  if (lines.some(line => line.length > 1000)) return `${label} can have at most 1,000 characters per line.`;
+  return '';
+}
 
 // Keep the original provider result separate from user corrections for provenance.
 export function startReview(analysis, room) {
@@ -13,9 +20,7 @@ export function startReview(analysis, room) {
   };
 }
 
-export function reviewProblem(review) {
-  if (!review) return '';
-  const {geometry, inventory, audio} = review;
+function roomReviewProblem({geometry, inventory, audio}) {
   const {width, depth, door} = geometry;
   if (!inventory.every(item => item.name.trim())) return 'Name or remove each furniture entry before saving.';
   if (inventory.some(item => item.dimensions && ![item.dimensions.width, item.dimensions.depth].every(value => Number.isFinite(value) && value > 0 && value <= 20))) return 'Enter furniture dimensions greater than zero and at most 20 meters.';
@@ -26,14 +31,26 @@ export function reviewProblem(review) {
   return '';
 }
 
+export function reviewProblem(review) {
+  if (!review) return '';
+  const roomProblem = roomReviewProblem(review);
+  if (roomProblem) return roomProblem;
+  for (const [key, label] of voiceFields) {
+    const problem = voiceFieldProblem(label, review.audio[key]);
+    if (problem) return problem;
+  }
+  return '';
+}
+
 function GeometryField({label, value, onChange}) {
   return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" min="0" max="20" step="0.01" value={value} onChange={event => onChange(event.target.valueAsNumber || 0)} /></label>;
 }
 
 export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild, hasLayout = false, layoutStale = false, disabled = false}) {
   const {inventory, audio, geometry} = review;
+  const voiceErrorId = useId();
   const photoNames = new Map(photos?.items?.map(item => [item.id, item.filename]) || []);
-  const problem = reviewProblem(review), buildProblem = layoutProblem(review);
+  const problem = roomReviewProblem(review), buildProblem = layoutProblem(review);
   function editItem(id, patch) {onChange({...review, inventory: inventory.map(item => item.id === id ? {...item, ...patch} : item)});}
   function editVoice(key, value) {onChange({...review, audio: {...audio, [key]: value}});}
   function editRoom(patch) {onChange({...review, geometry: {...geometry, confirmed: false, ...patch}});}
@@ -62,7 +79,23 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
       </fieldset>
       <fieldset><legend>Voice brief</legend>
         <label className="form-label w-100">Transcript<textarea className="form-control" rows={4} maxLength={8000} value={audio.transcript} onChange={event => editVoice('transcript', event.target.value)} /></label>
-        {voiceFields.map(([key, label]) => <label className="form-label w-100" key={key}>{label} <span className="small muted">(one per line)</span><textarea className="form-control" rows={2} maxLength={2000} value={audio[key].join('\n')} onChange={event => editVoice(key, event.target.value.split('\n'))} /></label>)}
+        {voiceFields.map(([key, label]) => {
+          const fieldProblem = voiceFieldProblem(label, audio[key]);
+          const errorId = `${voiceErrorId}-${key}`;
+          return <div className="mb-2" key={key}>
+            <label className="form-label w-100 mb-0">{label} <span className="small muted">(one per line)</span>
+              <textarea
+                className={`form-control${fieldProblem ? ' is-invalid' : ''}`}
+                rows={2}
+                value={audio[key].join('\n')}
+                aria-invalid={fieldProblem ? true : undefined}
+                aria-describedby={fieldProblem ? errorId : undefined}
+                onChange={event => editVoice(key, event.target.value.split('\n'))}
+              />
+            </label>
+            {fieldProblem && <p className="invalid-feedback d-block mb-0" id={errorId}>{fieldProblem}</p>}
+          </div>;
+        })}
       </fieldset>
     </div>
     <fieldset className="mt-4"><legend>Confirmed measurements</legend><p className="small muted">Use meters and one top-down view of the room. X starts at the left wall and Y starts at the top wall. Enter the actual room size and doorway clearance area; the starting doorway values are placeholders.</p>

@@ -283,11 +283,34 @@ async function run(engine, browserType, options) {
     assert.equal(await page.getByLabel('I checked the room dimensions.').isChecked(), true);
     assert.equal(await page.getByLabel('Room goals', {exact: false}).inputValue(), 'Keep a clear path to the door');
     await page.locator('#room-canvas-section').screenshot({path: join(output, `${engine}-photo-layout-fixture.png`)});
+
+    const goals = page.getByRole('textbox', {name: 'Room goals (one per line)', exact: true});
+    const correctedGoals = Array.from({length: 30}, (_, index) => index < 3 ? 'x'.repeat(1000) : `Goal ${index + 1}`);
+    let saveRequests = 0;
+    page.on('request', request => {
+      if (request.url() === `${url}/api/projects` && request.method() === 'POST') saveRequests++;
+    });
+
+    for (const [input, message] of [
+      [[...correctedGoals, 'One more goal'].join('\n'), 'Room goals can have at most 30 lines.'],
+      ['x'.repeat(1001), 'Room goals can have at most 1,000 characters per line.'],
+    ]) {
+      await goals.fill(input);
+      await page.locator('.analysis-review').getByText(message, {exact: true}).waitFor();
+      assert.equal(await goals.getAttribute('aria-invalid'), 'true');
+      assert.equal(await goals.evaluate(field => document.getElementById(field.getAttribute('aria-describedby'))?.textContent), message);
+      await button('Save project').click();
+      await page.getByRole('alert').getByText(message, {exact: true}).waitFor();
+      assert.equal(saveRequests, 0, 'invalid voice edits must not send a project save request');
+    }
+    await goals.fill(correctedGoals.join('\n'));
+    assert.equal(await goals.getAttribute('aria-invalid'), null);
     await button('Save project').click(); await shown('Saved Fixture living room.');
+    assert.equal(saveRequests, 1);
     assert.equal(projects.size, 1);
     const first = [...projects.values()][0].project;
     assert.equal(first.review.inventory[0].name, 'Updated desk');
-    assert.deepEqual(first.review.audio.goals, ['Keep a clear path to the door']);
+    assert.deepEqual(first.review.audio.goals, correctedGoals);
     assert.equal(first.items.length, 2); assert.equal(first.layout.source, 'photo-estimate');
     assert.equal(first.layout.startingItems[0].x, 3.9);
     assert.deepEqual(first.layout.door, {x: 5.2, y: 3.2, width: .8, depth: .8});
@@ -384,7 +407,7 @@ async function run(engine, browserType, options) {
     assert.equal(await button('Record voice brief').count(), 0);
     assert.equal(await page.locator('.project-history').count(), 0);
     assert.deepEqual(pageErrors, []);
-    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'legacy project rename/edit/reload without rebuilding and explicit conversion', 'fresh-draft build requirement after legacy reset', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
+    return {engine, version: browser.version(), nativeRecording, skipped: nativeRecording ? [] : ['Native MediaRecorder is unavailable in this engine; only review/editor/project flow is exercised'], syntheticAudio: lastAudio, checks: [...(nativeRecording?['permission denial/retry','native recording, playback and removal with server validation','501 and malformed responses','cancel and poll']:[]), 'photo inventory to canvas', 'non-square room scaling and confirmed sizes', 'user-positioned doorway', 'drag/resize/rotate and starting comparison', 'stale review and explicit rebuild confirmation', 'voice field validation blocks both invalid saves and accepts the exact limits', 'tab-save layout and geometry round trip', 'create/reload/open/update/delete', 'legacy project rename/edit/reload without rebuilding and explicit conversion', 'fresh-draft build requirement after legacy reset', 'Picker session replacement/disconnect', 'account switch and microphone cleanup', 'mobile width', 'production example editor and audio policy'], pageErrors};
   } catch (error) {
     console.error('Fixture page errors:', JSON.stringify(pageErrors));
     if (page) await page.screenshot({path: join(output, `${engine}-failure.png`), fullPage: true}).catch(() => {});
