@@ -1,7 +1,7 @@
 // Keep identity/media out of analytics and respect browser privacy signals.
+import {browserEventLabels} from '../../shared/analytics-events.js';
 let measurementId = '', context, ready, reporter;
 const reportedErrors = new WeakSet();
-const allowed = new Set(['workspace_signed_in', 'voice_recorded', 'photos_selected', 'analysis_started', 'analysis_failed', 'project_save_started', 'plan_requested', 'plan_failed', 'plan_applied', 'plan_version_save_started', 'plan_version_opened']);
 export function initializeAnalytics(config) {
   if (ready || !/^G-[A-Z0-9]+$/.test(config?.analyticsMeasurementId || '') || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
   measurementId = config.analyticsMeasurementId;
@@ -23,7 +23,7 @@ export function initializeAnalytics(config) {
   });
 }
 export function track(name) {
-  if (measurementId && allowed.has(name)) window.gtag?.('event', name, {page_location: location.origin + location.pathname});
+  if (measurementId && Object.hasOwn(browserEventLabels, name)) window.gtag?.('event', name, {page_location: location.origin + location.pathname});
 }
 // Analytics failure or blocking must never prevent an authenticated API request.
 export async function analyticsHeaders() {

@@ -1,4 +1,4 @@
-import {reportFailure} from './telemetry.js';
+import {reportFailure, track} from './telemetry.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {mediaLimits} from './workspace-api.js';
 
@@ -74,6 +74,7 @@ export function VoiceBriefRecorder({onChange, disabled = false}) {
         preview.current = URL.createObjectURL(blob);
         setClip({...recording, url: preview.current}); setElapsed(session.durationMs); setPhase('ready');
         setMessage('Your voice brief is ready. Listen back before analyzing your room.'); change.current(recording);
+        track('voice_recorded');
       };
       for (const track of stream.getAudioTracks()) track.onended = () => {discardSession(); setPhase('idle'); setMessage('The microphone disconnected. Reconnect it and try again.');};
       recorder.start(250); setPhase('recording');

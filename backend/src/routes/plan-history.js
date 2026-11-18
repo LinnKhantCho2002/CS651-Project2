@@ -14,7 +14,7 @@ export function planHistoryRoutes({store, telemetry}) {
   router.post('/projects/:projectId/plans', async (req, res) => {
     const input = validate(planVersionSaveSchema, req.body);
     const result = await store.savePlanVersion(req.user.uid, req.params.projectId, input);
-    await telemetry.event('plan_version_saved', telemetry.context(req), {source: result.version.source,
+    if (result.versionCreated) await telemetry.event('plan_version_saved', telemetry.context(req), {source: result.version.source,
       edited_after_suggestion: result.version.editedSinceSuggestion, first_recommendation_version: result.firstRecommendationVersion});
     res.status(201).json({project: result.project, version: result.version});
   });

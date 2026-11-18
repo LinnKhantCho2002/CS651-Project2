@@ -42,6 +42,24 @@ test('protected routes reject missing/invalid tokens and use verified identity',
   assert.equal((await request('/api/admin/customers', {headers: {Authorization: 'Bearer alice'}})).status, 403);
   assert.equal((await request('/api/admin/customers', {headers: {Authorization: 'Bearer admin'}})).status, 501);
 });
+test('analytics reports require an authorized UID or admin claim and accept only the dashboard date ranges', async t => {
+  const ranges = [];
+  const request = await fixture(t, {
+    config: readConfig({ANALYTICS_DASHBOARD_ENABLED: 'true', ANALYTICS_VIEWER_UID: 'alice'}),
+    analyticsService: {report: async days => {ranges.push(days); return {days};}},
+  });
+  const headers = uid => ({Authorization: `Bearer ${uid}`});
+  assert.equal((await request('/api/analytics')).status, 401);
+  assert.equal((await request('/api/analytics?uid=alice', {headers: headers('bob')})).status, 403);
+  assert.equal((await request('/api/analytics?days=7&days=30', {headers: headers('alice')})).status, 400);
+  assert.deepEqual(ranges, []);
+  const report = await request('/api/analytics?days=30', {headers: headers('alice')});
+  assert.equal(report.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await report.json(), {days: 30});
+  assert.deepEqual(await (await request('/api/analytics', {headers: headers('admin')})).json(), {days: 7});
+  assert.equal((await (await request('/api/me', {headers: headers('alice')})).json()).analytics, true);
+  assert.equal((await (await request('/api/me', {headers: headers('bob')})).json()).analytics, undefined);
+});
 test('unconfigured Photos fails explicitly and later features are not reported as working', async t => {
   const request = await fixture(t), headers = {Authorization: 'Bearer alice'};
   const response = await request('/api/photos/oauth/start', {method: 'POST', headers});

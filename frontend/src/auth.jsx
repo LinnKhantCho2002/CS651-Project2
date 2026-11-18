@@ -57,7 +57,7 @@ export async function apiRequest(path, {binary = false, ...options} = {}) {
 }
 const Session = createContext(null);
 export const useSession = () => useContext(Session);
-export function AuthProvider({children}) {
+export function AuthProvider({children, trackWorkspace = true}) {
   const [state, setState] = useState({loading: true, user: null, configured: false, photosConfigured: false, error: ''});
   const [signingOut, setSigningOut] = useState(false);
   useEffect(() => {
@@ -71,9 +71,9 @@ export function AuthProvider({children}) {
   }, []);
   useEffect(() => {
     if (!state.user) return;
-    track('workspace_signed_in');
+    if (trackWorkspace) track('workspace_signed_in');
     return installErrorReporting((kind, stage) => apiRequest('/api/client-errors', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind, stage})}));
-  }, [state.user?.uid]);
+  }, [state.user?.uid, trackWorkspace]);
   async function login() {
     const {auth, config} = await getClient();
     if (!auth) throw new Error('Google sign-in needs Firebase configuration. See the local setup guide.');
@@ -103,13 +103,13 @@ export function SessionBar() {
   useEffect(() => {
     let disposed = false;
     setVerifiedUser(null); setVerificationError('');
-    if (session.user) apiRequest('/api/me').then(({user}) => {
+    if (session.user) apiRequest('/api/me').then(({user, analytics}) => {
       if (disposed) return;
       if (user.uid !== session.user.uid) throw new Error('The signed-in account could not be confirmed. Sign out and try again.');
-      setVerifiedUser(user);
+      setVerifiedUser({...user, analytics});
     }).catch(error => {if (!disposed) setVerificationError(error.message);});
     return () => {disposed = true;};
   }, [session.user?.uid]);
   async function leave() {setBusy(true); try {await session.logout();} catch {setMessage('Signed out. The server connection could not be cleared and will expire automatically.');} finally {setBusy(false);}}
-  return <section className="panel session-bar" aria-label="Roomwise account" data-verified-uid={verifiedUser?.uid}><div><strong>{session.loading ? 'Checking your account…' : session.user ? session.user.displayName || session.user.email || 'Signed in' : 'Explore the example room'}</strong><p className="small muted mb-0">{session.user ? session.user.email : session.configured ? 'Sign in to import your room photos.' : 'Google sign-in needs setup. The example editor is ready to explore.'}</p>{session.user && <p className="small mb-0" role="status">{verificationError || (verifiedUser ? 'Account verified.' : 'Verifying your account…')}</p>}{(message || session.error) && <p role="status">{message || session.error}</p>}</div>{session.user ? <button className="btn btn-outline-primary" disabled={busy} onClick={leave}>{busy ? 'Signing out…' : 'Sign out'}</button> : <a className="btn btn-outline-primary" href="login.html">Sign in</a>}</section>;
+  return <section className="panel session-bar" aria-label="Roomwise account" data-verified-uid={verifiedUser?.uid}><div><strong>{session.loading ? 'Checking your account…' : session.user ? session.user.displayName || session.user.email || 'Signed in' : 'Explore the example room'}</strong><p className="small muted mb-0">{session.user ? session.user.email : session.configured ? 'Sign in to import your room photos.' : 'Google sign-in needs setup. The example editor is ready to explore.'}</p>{session.user && <p className="small mb-0" role="status">{verificationError || (verifiedUser ? 'Account verified.' : 'Verifying your account…')}</p>}{(message || session.error) && <p role="status">{message || session.error}</p>}</div>{session.user ? <div className="d-flex gap-2 flex-wrap">{verifiedUser?.analytics && <a className="btn btn-outline-primary" href="analytics.html">Analytics</a>}<button className="btn btn-outline-primary" disabled={busy} onClick={leave}>{busy ? 'Signing out…' : 'Sign out'}</button></div> : <a className="btn btn-outline-primary" href="login.html">Sign in</a>}</section>;
 }

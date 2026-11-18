@@ -55,9 +55,10 @@ export class ProjectStore {
     const versionRef = versionRequest && ref.collection('plans').doc(versionRequest.requestId);
     const fingerprint = versionRequest && digest({label: versionRequest.label, project: body});
     const updatedAt = new Date(this.now()).toISOString();
-    let firstRecommendationVersion = false;
+    let firstRecommendationVersion = false, versionCreated = false;
     await this.db().runTransaction(async transaction => {
       firstRecommendationVersion = false;
+      versionCreated = false;
       const existing = await transaction.get(ref), old = existing.data();
       if (id && (!existing.exists || old.deleting)) throw missing();
       if (versionRef) {
@@ -105,10 +106,13 @@ export class ProjectStore {
         if (!recSaved.exists) {transaction.create(originalRecommendation, stored); transaction.delete(stagedRecommendation);}
         else if (versionRef && !permanent.hasSavedVersion) transaction.update(originalRecommendation, {hasSavedVersion: true});
       }
-      if (versionRef) transaction.create(versionRef, version);
+      if (versionRef) {
+        transaction.create(versionRef, version);
+        versionCreated = true;
+      }
     });
     const project = await this.get(uid, ref.id);
-    return versionRef ? {project, version: await this.getPlanVersion(uid, ref.id, versionRef.id), firstRecommendationVersion} : project;
+    return versionRef ? {project, version: await this.getPlanVersion(uid, ref.id, versionRef.id), firstRecommendationVersion, versionCreated} : project;
   }
   async save(uid, id, body) {return this.commit(uid, id, body);}
   async updateRequirements(uid, id, review, requirements) {

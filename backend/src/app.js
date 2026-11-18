@@ -13,11 +13,14 @@ import {workspaceRoutes} from './routes/workspace.js';
 import {planningRoutes} from './routes/plans.js';
 import {planHistoryRoutes} from './routes/plan-history.js';
 import {LayoutPlanner} from './services/planner.js';
+import {AnalyticsService, mayViewAnalytics} from './services/analytics.js';
 
-export function createApp({config = readConfig(), verifyToken, photosService, signInService, projectStore, modelService, plannerService, telemetryService, readAudio} = {}) {
+export function createApp({config = readConfig(), verifyToken, photosService, signInService, projectStore, modelService, plannerService, telemetryService, analyticsService, readAudio} = {}) {
   const app = express(), photos = photosService || new PhotosService(config);
   const signIn = signInService || new GoogleSignInService(config);
-  const store = projectStore || new ProjectStore(config), model = modelService || new GeminiService(config), telemetry = telemetryService || new Telemetry(config);
+  const store = projectStore || new ProjectStore(config), model = modelService || new GeminiService(config);
+  const analytics = analyticsService || new AnalyticsService(config, {db: () => store.db()});
+  const telemetry = telemetryService || new Telemetry(config, {activities: analytics});
   const planner = plannerService || new LayoutPlanner(config, {model});
   app.disable('x-powered-by');
   app.use(helmet({
@@ -75,7 +78,13 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
     }
   });
   app.use('/api', requireAuth(verifyToken || firebaseVerifier(config)));
-  app.get('/api/me', (req, res) => res.json({user: req.user}));
+  app.get('/api/me', (req, res) => res.json({user: req.user, ...(mayViewAnalytics(config, req.user) ? {analytics: true} : {})}));
+  app.get('/api/analytics', async (req, res) => {
+    if (!mayViewAnalytics(config, req.user)) throw new ApiError(403, 'ANALYTICS_ACCESS_REQUIRED', 'This account does not have access to Roomwise analytics.');
+    const range = req.query.days ?? '7';
+    if (!['7', '30'].includes(range)) throw new ApiError(400, 'INVALID_ANALYTICS_RANGE', 'Select 7 or 30 days.');
+    res.json(await analytics.report(Number(range)));
+  });
   app.get('/api/photos/connection', (req, res) => res.json(photos.status(req.user.uid)));
   app.post('/api/photos/oauth/start', async (req, res) => {const {authorizationUrl, nonce} = await photos.authorize(req.user.uid); res.cookie('rw_photos_nonce', nonce, cookieOptions).json({authorizationUrl});});
   app.delete('/api/photos/connection', async (req, res) => {await photos.disconnect(req.user.uid); res.status(204).end();});
