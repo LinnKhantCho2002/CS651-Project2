@@ -59,7 +59,8 @@ const historyDb = database(), historyStore = new ProjectStore(readConfig({}), {d
 let serial = 0, lastAudio = null, polls = 0, writes = 0;
 const samplePhoto = await readFile(join(root, 'frontend/public/images/sample-room.png'));
 const responseAnalysis = id => ({id, status: 'completed', photo: {
-  furniture: [{id: 'fixture-desk', name: 'Desk', observation: 'Beside the window', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Check its width', placement: {x: .65, y: .15, width: .2, depth: .3, angle: 90}},
+  furniture: [{id: 'fixture-desk', name: 'Desk', observation: 'Beside the window', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Check its width',
+    placement: {x: .65, y: .15, width: .2, depth: .3, angle: 90, outline: [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: 1}, {x: .1, y: 1}, {x: 0, y: .9}]}},
     {id: 'fixture-sofa', name: 'Sofa', observation: 'Along the left wall', sourcePhotoIds: ['fixture-photo'], uncertainty: 'Confirm size', placement: {x: .05, y: .4, width: .4, depth: .25, angle: 0}}],
   uncertainties: ['The doorway is partially hidden.'],
 }, audio: {transcript: 'Keep the desk and make space by the door.', goals: ['Clear the doorway'], retain: ['Desk'], changes: [], priorities: [], measurements: []}});
@@ -296,6 +297,8 @@ async function run(engine, browserType, options) {
     await valueEquals(page.getByLabel('Width (m)', {exact: true}), '1.6');
     await valueEquals(page.getByLabel('Depth (m)', {exact: true}), '0.7');
     const desk = canvas.locator('[data-item="fixture-desk"]');
+    const dragTarget = desk.locator('polygon.furniture-footprint');
+    assert.equal((await dragTarget.getAttribute('points')).split(' ').length, 5);
     assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
     await button('Move right').click();
     assert.equal(Number(await desk.getAttribute('data-x')), 4);
@@ -304,10 +307,10 @@ async function run(engine, browserType, options) {
     assert.ok(await button('Rotate 90°').isDisabled());
     await button('Your layout').click(); await button('Rotate 90°').click();
     await page.getByLabel('Width (m)', {exact: true}).fill('1.8');
-    assert.equal(Number(await desk.locator('rect').first().getAttribute('width')), 180);
+    assert.equal(Math.max(...(await dragTarget.getAttribute('points')).split(' ').map(point => Number(point.split(',')[0]))), 180);
+    assert.ok(await button('Suggest a new layout').isDisabled());
     // Real pointer dragging stays within room bounds and leaves the baseline intact.
     await desk.scrollIntoViewIfNeeded();
-    const dragTarget = desk.locator('rect').first();
     await dragTarget.hover();
     const box = await dragTarget.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -439,6 +442,12 @@ async function run(engine, browserType, options) {
     assert.equal(Number(await page.locator('[data-item="fixture-desk"]').getAttribute('data-x')), 1.33);
     await savedView(); await shown('Plan versions — Legacy renamed room');
     await editorView(); assert.deepEqual((await saveExisting()).items, legacyEdits);
+    assert.ok(await button('Rebuild starting layout').isDisabled(), 'legacy sizes do not become confirmed measurements automatically');
+    for (const [index, item] of legacyEdits.entries()) {
+      await page.getByLabel(`Furniture ${index + 1} width (m)`, {exact: true}).fill(String(item.width));
+      await page.getByLabel(`Furniture ${index + 1} depth (m)`, {exact: true}).fill(String(item.depth));
+      await page.getByRole('checkbox', {name: 'I measured this furniture.', exact: true}).nth(index).check();
+    }
     page.once('dialog', dialog => dialog.dismiss()); await button('Rebuild starting layout').click();
     assert.deepEqual((await saveExisting()).items, legacyEdits);
     assert.equal(Object.hasOwn(projects.get('legacy-project').project, 'layout'), false);

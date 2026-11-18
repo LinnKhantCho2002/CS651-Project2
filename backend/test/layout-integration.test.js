@@ -7,7 +7,8 @@ import {ProjectStore} from '../src/services/projects.js';
 import {buildRoomLayout} from '../../frontend/src/room-layout.js';
 
 const photo = {furniture: [{id: 'desk', name: 'Desk', observation: 'Along the right wall', sourcePhotoIds: ['p1'], uncertainty: '',
-  placement: {x: .6, y: .1, width: .2, depth: .4, angle: 90}}], uncertainties: []};
+  placement: {x: .6, y: .1, width: .2, depth: .4, angle: 90,
+    outline: [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: .5}, {x: .5, y: .5}, {x: .5, y: 1}, {x: 0, y: 1}]}}], uncertainties: []};
 const audio = {transcript: 'Keep my desk.', goals: ['More space'], retain: ['Desk'], changes: [], priorities: [], measurements: []};
 function draft() {
   const review = {analysisId: 'analysis-one', inventory: [{...structuredClone(photo.furniture[0]), dimensions: {width: 1.6, depth: 1.2, confirmed: true}}], audio: structuredClone(audio),

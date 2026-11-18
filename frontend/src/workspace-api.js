@@ -2,6 +2,8 @@ import {track} from './telemetry.js';
 import {apiRequest} from './auth.jsx';
 import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
 import {validateSuggestion, suggestionSignature} from '../../shared/layout-suggestions.js';
+import {validOutline} from '../../shared/layout-geometry.js';
+import {sameOutline} from '../../shared/reviewed-footprints.js';
 
 // Client limits are usability guards. The backend must independently enforce them.
 export const mediaLimits = {maxDurationMs: 120_000, minDurationMs: 1_000, maxAudioBytes: 10 * 1024 * 1024};
@@ -25,7 +27,8 @@ function readInventory(items) {
     if (placement != null && !validPlacement(placement)) throw invalid();
     if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
     return {id, name, observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty,
-      placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle} : null,
+      placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle,
+        ...(placement.outline ? {outline: placement.outline.map(({x, y}) => ({x, y}))} : {})} : null,
       ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};
   });
 }
@@ -63,10 +66,10 @@ function readLayoutItems(items) {
         !['x', 'y', 'width', 'depth', 'angle'].every(key => number(item[key])) ||
         item.width <= 0 || item.depth <= 0 || item.width > 20 || item.depth > 20 ||
         item.x < 0 || item.y < 0 || ![0, 90].includes(item.angle) ||
-        !/^#[0-9a-f]{6}$/i.test(item.color || '')) throw invalid();
+        !/^#[0-9a-f]{6}$/i.test(item.color || '') || (item.outline !== undefined && !validOutline(item.outline))) throw invalid();
     ids.add(item.id);
     const {id, name, x, y, width, depth, angle, color} = item;
-    return {id, name, x, y, width, depth, angle, color};
+    return {id, name, x, y, width, depth, angle, color, ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
   });
 }
 export function readProject(value) {
@@ -134,7 +137,10 @@ export function readSuggestion(value, draft) {
       !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(value[key]) && value[key].length <= 20 && value[key].every(line => line.length <= 1000)) ||
       value.room?.width !== draft.room.width || value.room?.depth !== draft.room.depth || !Array.isArray(value.changes) || value.changes.length !== draft.items.length) throw fail();
   const items = readLayoutItems(value.items);
-  if (items.some(item => {const old = draft.items.find(entry => entry.id === item.id); return !old || ['name', 'width', 'depth', 'color'].some(key => item[key] !== old[key]);})) throw fail();
+  if (items.some(item => {
+    const old = draft.items.find(entry => entry.id === item.id);
+    return !old || !sameOutline(item.outline, old.outline) || ['name', 'width', 'depth', 'color'].some(key => item[key] !== old[key]);
+  })) throw fail();
   let checked;
   try {checked = validateSuggestion(draft, items);} catch {throw fail();}
   if (new Set(value.changes.map(change => change.itemId)).size !== draft.items.length || value.changes.some(change => !draft.items.some(item => item.id === change.itemId) || !text(change.reason) || change.reason.length > 600)) throw fail();

@@ -9,10 +9,12 @@ import {validateSuggestion} from '../../shared/layout-suggestions.js';
 
 const config = () => readConfig({PLANNING_ENABLED: 'true', GEMINI_ENABLED: 'true', FIRESTORE_ENABLED: 'true'});
 export function planningDraft() {
+  const items = [{id: 'desk', name: 'Desk', x: 1.23, y: 2.1, width: 1.6, depth: .7, angle: 90, color: '#7b9277'},
+    {id: 'sofa', name: 'Sofa', x: 3.5, y: 1.5, width: 2, depth: .9, angle: 0, color: '#cfac89'}];
   return {name: 'Room suggestion', room: {width: 7, depth: 5},
-    items: [{id: 'desk', name: 'Desk', x: 1.23, y: 2.1, width: 1.6, depth: .7, angle: 90, color: '#7b9277'},
-      {id: 'sofa', name: 'Sofa', x: 3.5, y: 1.5, width: 2, depth: .9, angle: 0, color: '#cfac89'}],
-    review: {analysisId: 'owned-analysis', inventory: ['desk', 'sofa'].map(id => ({id, name: id, observation: '', uncertainty: '', sourcePhotoIds: []})),
+    items, review: {analysisId: 'owned-analysis', inventory: items.map(({id, name, width, depth}) => ({
+      id, name, observation: '', uncertainty: '', sourcePhotoIds: [], dimensions: {width, depth, confirmed: true},
+    })),
       audio: {transcript: 'Private words', goals: ['Clear doorway'], changes: ['Move the desk'], retain: ['Sofa'], priorities: ['Keep room to move'], measurements: []},
       geometry: {width: 7, depth: 5, confirmed: true, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: true}}}};
 }

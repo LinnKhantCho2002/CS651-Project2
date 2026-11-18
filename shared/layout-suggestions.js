@@ -1,4 +1,5 @@
 import {checkRoomLayout, validRoom, validDoor, round} from './layout-geometry.js';
+import {reviewedFootprint, sameOutline} from './reviewed-footprints.js';
 
 // This signature is a local change detector, never an authorization token.
 export function suggestionSignature(draft) {
@@ -14,6 +15,13 @@ export function planningProblem(draft) {
   if (new Set(items.map(item => item.id)).size !== items.length || items.some(item => !['width', 'depth'].every(key => Number.isFinite(item[key]) && item[key] > 0 && item[key] <= 20))) return 'Check furniture identifiers and dimensions before requesting a suggestion.';
   if (items.some(item => !((item.width <= room.width && item.depth <= room.depth) || (item.depth <= room.width && item.width <= room.depth)))) return 'An item is larger than the room in both orientations. Check its dimensions before requesting a suggestion.';
   if (!review.audio?.goals?.some(goal => typeof goal === 'string' && goal.trim())) return 'Add at least one reviewed room goal.';
+  const inventory = new Map(review.inventory?.map(entry => [entry.id, entry]));
+  if (inventory.size !== items.length) return 'Update the editable layout to match the reviewed furniture.';
+  const remaining = items.find(item => {
+    const source = reviewedFootprint(inventory.get(item.id), room);
+    return !source || source.width !== item.width || source.depth !== item.depth || !sameOutline(source.outline, item.outline);
+  });
+  if (remaining) return `Review the photo footprint or confirm the width and depth of ${remaining.name}, then update the editable layout before requesting a suggestion.`;
   return '';
 }
 // Only positions and right-angle orientation may come from the planner.
