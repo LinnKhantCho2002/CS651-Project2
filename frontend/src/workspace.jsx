@@ -72,6 +72,7 @@ function Workspace(){
  const[room,setRoom]=useState({...initialRoom}),[originalRoom,setOriginalRoom]=useState({...initialRoom}),[items,setItems]=useState(clone(initialItems)),[original,setOriginal]=useState(clone(initialItems)),[selected,setSelected]=useState('side'),[mode,setMode]=useState('edit'),[notice,setNotice]=useState(''),[view,setView]=useState(['#history','#saved'].includes(location.hash)?'saved':'editor');
  const [photos,setPhotos]=useState(null),[recording,setRecording]=useState(null),[inputEpoch,setInputEpoch]=useState(0);
  const [analysis,setAnalysis]=useState(null),[review,setReview]=useState(null),[progress,setProgress]=useState(''),[analysisError,setAnalysisError]=useState('');
+ const [requirementResult,setRequirementResult]=useState(null);
  const [projectName,setProjectName]=useState(''),[revision,setRevision]=useState(0),[savedRevision,setSavedRevision]=useState(0);
  const [layoutContext,setLayoutContext]=useState(null);
  const [currentProjectId,setCurrentProjectId]=useState(null),[planningBusy,setPlanningBusy]=useState(false),[suggestionUndo,setSuggestionUndo]=useState(null);
@@ -119,3 +120,106 @@ function Workspace(){
    setNotice(keptDoorwayEdit ? 'Restored the starting layout. Pending doorway edits were kept for review.' : 'Restored the starting layout.');
    markDirty();
  }
+ function suggest(){setMode('edit');setItems(old=>old.map(i=>i.id==='side'?clamp({...i,x:1.12*room.width/4.8,y:.62*room.depth/4},room):i));setSelected('side');setNotice('Moved the side table out of the door area. Keep adjusting the layout to suit you.');markDirty()}
+
+ // Keep a failed request recoverable and discard responses from a canceled workspace.
+ function cancelAnalysis() {
+   analysisRequest.current?.abort(); analysisRequest.current=null; setProgress('');
+ }
+ async function analyze() {
+   if (analysisRequest.current || !photos || !recording) return;
+   if (review && !window.confirm('Replace the current review with a new analysis?')) return;
+   const request=new AbortController(); analysisRequest.current=request; setAnalysisError(''); setProgress('Sending your photos and voice brief…');
+   try {
+     const result=await workspaceApi.analyze({photos,recording,signal:request.signal,onStatus:message=>{if(!request.signal.aborted)setProgress(message)}});
+     if (!request.signal.aborted) {setAppliedRecommendationId(null);setAnalysis(result);setReview(startReview(result,room));markDirty();}
+   } catch(error) {if(!request.signal.aborted){reportFailure('analysis',error);setAnalysisError(error.message);}}
+   finally {if(analysisRequest.current===request){analysisRequest.current=null;setProgress('');}}
+ }
+ function buildLayout() {
+   if((layoutContext||preserveExistingLayout)&&!window.confirm('Replace your current canvas edits with a new starting estimate from this review?'))return;
+   try {
+     const result=buildRoomLayout(review);
+     setRoom(result.room);setItems(result.items);setOriginalRoom({...result.room});setOriginal(clone(result.items));
+     setAppliedRecommendationId(null);setSuggestionUndo(null);setLayoutContext(result.layout);setPreserveExistingLayout(false);setSelected(result.items[0].id);setMode('edit');location.hash='editor';setView('editor');
+     setNotice('Your photo-estimated room is ready. Check the placement and sizes, then drag furniture to edit.');markDirty();
+     requestAnimationFrame(()=>document.getElementById('room-canvas-section')?.scrollIntoView({behavior:'smooth',block:'start'}));
+   } catch(error) {reportFailure('workspace',error);setNotice(error.message);}
+ }
+ function loadProject(project) {
+   rememberRequirements(project);
+   setAppliedRecommendationId(project?.recommendationId||null);setSuggestionUndo(null);setCurrentProjectId(project?.id||null);cancelAnalysis();setAnalysisError('');setAnalysis(null);setPhotos(null);setRecording(null);setInputEpoch(value=>value+1);
+   const nextRoom=project?.room||initialRoom,nextItems=project?.items||initialItems;
+   setRoom({...nextRoom});setOriginalRoom({...project?.layout?.startingRoom||nextRoom});setItems(clone(nextItems));setOriginal(clone(project?.layout?.startingItems||nextItems));setLayoutContext(project?.layout?structuredClone(project.layout):null);
+   // Older account projects already contain a user-arranged canvas. Metadata
+   // becomes mandatory only after the user explicitly builds a new estimate.
+   setPreserveExistingLayout(!!(project?.id&&project.review&&!project.layout));
+   setSelected(nextItems.some(i=>i.id==='side')?'side':nextItems[0].id);setMode('edit');setNotice('');
+   setNotice(project?`Editing ${project.name}.`:'Started a new room draft.');setProjectName(project?.name||'');setReview(project?.review||null);setRevision(0);setSavedRevision(0);location.hash='editor';
+ }
+ function getDraft() {
+   const problem=reviewProblem(review);if(problem)throw new Error(problem);
+   if(review&&!layoutContext&&!preserveExistingLayout)throw new Error('Build your editable layout before saving this project.');
+   if(layoutStale)throw new Error('The review has changed. Update your editable layout before saving this project.');
+   return {revision,data:{room:{...room},items:clone(items),review,...(layoutContext?{layout:structuredClone(layoutContext)}:{}),...(appliedRecommendationId?{recommendationId:appliedRecommendationId}:{})}};
+ }
+ function applySuggestion(plan) {
+   const draft={room,items,review};
+   if(plan.sourceSignature!==suggestionSignature(draft)){setNotice('Your room changed. Generate a new suggestion before applying it.');return false;}
+   try {
+     const next=validateSuggestion(draft,plan.items);
+     setSuggestionUndo({before:clone(items),applied:JSON.stringify(next),recommendationId:appliedRecommendationId});setAppliedRecommendationId(plan.id);setItems(next);setMode('edit');markDirty();track('plan_applied');
+     setNotice('Suggestion applied to the editor. Keep editing or save your project.');return true;
+   } catch(error){reportFailure('workspace',error);setNotice(error.message);return false;}
+ }
+ function undoSuggestion() {
+   if(!suggestionUndo)return false;
+   if(JSON.stringify(items)!==suggestionUndo.applied&&!window.confirm('Undo the suggestion and the furniture edits made after applying it?'))return false;
+   setAppliedRecommendationId(suggestionUndo.recommendationId||null);setItems(clone(suggestionUndo.before));setSuggestionUndo(null);setMode('edit');markDirty();setNotice('Restored the layout from before the suggestion.');return true;
+ }
+ function rememberRequirements(project) {
+   setRequirementResult(project?.requirements ? {review: JSON.stringify(project.review), value: project.requirements} : null);
+ }
+ const requirements = requirementResult?.review === JSON.stringify(review) ? requirementResult.value : null;
+ const planDraft={room,items,review};
+ const planProblem=review&&!layoutContext&&!preserveExistingLayout?'Build your editable layout before requesting a suggestion.':layoutStale?'Update your editable layout to match the review before requesting a suggestion.':reviewProblem(review)||planningProblem(planDraft);
+ return <><Navigation active="App"/><main className="container editor-app"><header className="editor-heading"><div><div className="eyebrow">ROOMWISE / ROOM PLANNER</div><h1>See your room from a new angle.</h1><p>Explore a room, move things around, and find an arrangement that feels right.</p></div><span className="demo-label">{projectName||(layoutContext?'Your room':'Example room')}</span></header><SessionBar/><PhotoImportPanel key={inputEpoch} onSelectionChange={setPhotos} disabled={!!progress||planningBusy||historyBusy}/>
+ {user&&<><VoiceBriefRecorder key={inputEpoch} onChange={setRecording} disabled={!!progress||planningBusy||historyBusy}/>
+ <section className="panel analysis-action" aria-labelledby="analysis-title"><div className="eyebrow">PHOTO + VOICE ANALYSIS</div><h2 id="analysis-title">Bring your room and goals together.</h2><p className="muted">Select room photos and record a fresh voice brief, then analyze both to review the furniture and your goals.</p><div className="photo-actions"><button className="btn btn-primary" disabled={!photos||!recording||!!progress||planningBusy||historyBusy} onClick={analyze}>{progress?'Analyzing…':review?'Analyze room again':'Analyze room'}</button>{progress&&<button className="btn btn-outline-primary" onClick={cancelAnalysis}>Cancel analysis</button>}</div>{progress&&<p role="status" className="mt-3 mb-0">{progress}</p>}{analysisError&&<p className="review-uncertainty mt-3 mb-0" role="alert">{analysisError}</p>}</section>
+ {review&&<AnalysisReviewPanel analysis={analysis} review={review} photos={photos} onChange={value=>{setReview(value);markDirty()}} onBuild={buildLayout} hasLayout={!!layoutContext||preserveExistingLayout} layoutStale={layoutStale} disabled={!!progress||planningBusy||historyBusy}/>}</>}
+ <ApiStatus/><nav className="workspace-tabs" aria-label="Room planner views"><a href="#editor" className={view==='editor'?'active':''}>Room editor</a><a href="#saved" className={view==='saved'?'active':''}>My saved layouts</a></nav>
+ <div className="saved-workspace" hidden={view!=='saved'}>
+ {user&&<ProjectHistory onHistory={()=>{location.hash='saved';setView('saved')}} onBusy={setProjectBusy} refreshKey={versionEpoch} getDraft={getDraft} onOpen={loadProject} onNew={()=>{loadProject(null);location.hash='saved';setView('saved')}} onSaved={(savedAt,project)=>{setSavedRevision(savedAt);setProjectName(project.name);setCurrentProjectId(project.id);rememberRequirements(project)}} onRequirements={rememberRequirements} canGenerate={!!review} dirty={revision!==savedRevision} disabled={!!progress||planningBusy||historyBusy}/>}
+ {view==='saved'&&(user?<PlanHistoryScreen projectId={currentProjectId} projectName={projectName} getDraft={getDraft} disabled={!!progress||planningBusy||projectBusy} onBusy={setHistoryBusy}
+   onSaved={(savedAt,project)=>{setSavedRevision(savedAt);setProjectName(project.name);rememberRequirements(project);setVersionEpoch(value=>value+1)}} onDiverged={markDirty}
+   onOpen={version=>{loadProject({...version.project,id:currentProjectId,name:projectName});markDirty();setView('editor');setNotice(`Opened plan version ${version.number}. Save your project or a new version to keep this layout.`)}}
+   renderLayout={(list,planRoom,door,label)=><RoomCanvas items={list} room={planRoom} door={door} editable={false} label={label}/>}/>:<section className="panel"><h2>My saved layouts</h2><p>Sign in to save projects and browse their plan versions.</p><a className="btn btn-primary" href="login.html">Sign in</a></section>)}
+ </div>
+ {view==='editor'&&<>
+ {layoutContext?<section className="panel your-room-source"><div className="eyebrow">01 / YOUR ROOM FROM PHOTOS</div><h2>Your room, ready to rearrange.</h2><div className="source-tags"><span>{items.length} furniture items</span><span>{room.width.toFixed(2)} × {room.depth.toFixed(2)} m</span><span>{layoutContext.photoPlacementCount} photo-estimated positions</span></div><p>Starting positions are estimated from your photos. {layoutContext.estimatedSizeCount} furniture sizes were unconfirmed when this view was built. Check the starting layout before moving things around.</p><p className="app-note mb-0">Rectangular footprints show approximate floor space. Walls and doorway clearance use your entered geometry; windows are not added automatically.</p>{layoutStale&&<p className="review-uncertainty mt-3 mb-0" role="status">Your review has changed. Use Update editable layout above to apply those changes; your current canvas edits are kept until you rebuild.</p>}</section>:<section className="sample-source"><img src="images/sample-room.png" alt="Sample living room with a green sofa, cream armchair, wooden coffee table, desk, and shelf"/><div><div className="eyebrow">01 / START WITH A ROOM</div><h2>The everyday living room.</h2><p>Keep the sofa, desk, and favorite chair. Make the space easier to move through.</p><div className="source-tags"><span>7 furniture pieces</span><span>Door & window stay fixed</span><span>Approximate scale</span></div><p className="source-disclosure">An illustrative room photo and matching floor plan to help you explore the possibilities.</p></div></section>}
+ <div className="editor-workspace"><section className="panel canvas-panel" id="room-canvas-section"><div className="canvas-toolbar"><div><div className="eyebrow">02 / REARRANGE WHAT YOU OWN</div><h2>{editable?'Your layout':layoutContext?'Starting estimate':'Original layout'}</h2></div><div className="comparison-switch"><button aria-pressed={!editable} onClick={()=>setMode('original')}>{layoutContext?'Starting estimate':'Original'}</button><button aria-pressed={editable} onClick={()=>setMode('edit')}>Your layout</button></div></div><RoomCanvas items={shown} room={shownRoom} door={layoutContext?.door} example={!layoutContext} selected={selected} onSelect={setSelected} onMove={update} editable={editable}/><p className="diagram-caption">Drag furniture to move it · tap to select · arrow keys move 10 cm · dimensions are approximate</p><div className="furniture-picker" aria-label="Choose furniture">{shown.map(i=><button key={i.id} aria-pressed={selected===i.id} onClick={()=>setSelected(i.id)}>{i.name}</button>)}</div><div className="layout-check" role="status"><strong>{warnings.length?`${warnings.length} layout check${warnings.length===1?'':'s'} to review`:'No furniture overlaps or door-area conflicts detected'}</strong>{warnings.length?<ul>{warnings.map(w=><li key={w}>{w}</li>)}</ul>:<p>These checks use simple rectangular footprints. Check walking space and fit in the real room.</p>}</div></section><MeasurementPanel item={item} room={shownRoom} editable={editable} photoLayout={!!layoutContext} sofaWidth={!layoutContext?shown.find(i=>i.id==='sofa')?.width:null} onUpdate={patch=>update(selected,patch)} onRoom={resize} onCalibrate={calibrate}/></div>
+ {user&&<RecommendationPanel draft={planDraft} projectId={currentProjectId} problem={planProblem} disabled={!!progress||historyBusy} getDraft={getDraft} onBusy={setPlanningBusy} onApply={applySuggestion} onUndo={undoSuggestion} canUndo={!!suggestionUndo} renderLayout={(list,planRoom,door,label)=><RoomCanvas items={list} room={planRoom} door={door} editable={false} label={label}/>}/>}
+ <section className="editor-actions"><div><div className="eyebrow">03 / KEEP THE PLAN THAT WORKS</div><p>{changed} furniture piece{changed===1?'':'s'} changed · existing furniture retained</p></div><div className="action-buttons">{!layoutContext&&<button className="btn btn-outline-primary" disabled={!items.some(i=>i.id==='side')} onClick={suggest}>Try a clearer doorway</button>}<button className="btn btn-light" onClick={reset}>Reset layout</button><a className="btn btn-primary" href="#saved">Save / view layouts</a></div></section><p className="editor-notice" role="status">{notice}</p>
+ </>}
+
+ {user&&view==='saved'&&requirements&&<section className="panel" aria-labelledby="requirements-title">
+   <h2 id="requirements-title">Room requirements</h2>
+   {requirements.conflicts.length>0&&<div role="status" className="review-uncertainty">
+     <p>Resolve these conflicts before generating a layout.</p>
+     <ul>{requirements.conflicts.map(conflict=><li key={conflict.id}>
+       <strong>{conflict.message}</strong> <span className="small">Source: {conflict.sourcePaths.join(', ')}</span>
+     </li>)}</ul>
+   </div>}
+   {Object.entries({constraints:'Constraints', mustHaves:'Must-haves', preferences:'Preferences'}).map(([key,label])=>requirements[key].length>0&&<section key={key}>
+     <h3>{label}</h3><ul>{requirements[key].map(item=><li key={item.id}>{item.statement} <span className="small muted">Source: {item.sourcePaths.join(', ')}</span></li>)}</ul>
+   </section>)}
+ </section>}
+ <p className="app-note">Confirm dimensions before moving furniture. {user?'Use My saved layouts to save projects and keep plan versions in your account.':'Sign in to record a voice brief and manage projects.'}</p></main><Footer/></>;
+}
+function ApiStatus(){
+ const [status,setStatus]=useState('Checking the Roomwise API…');
+ useEffect(()=>{let active=true;fetch('/api/health').then(r=>{if(!r.ok)throw new Error();return r.json()}).then(()=>{if(active)setStatus('Roomwise API is reachable.')}).catch(()=>{if(active)setStatus('The Roomwise API could not be reached. Refresh to try again.')});return()=>{active=false}},[]);
+ return <p className="app-note" role="status">{status}</p>;
+}
+function WorkspaceSession(){const {user,loading}=useSession();if(loading)return <main className="container page-section"><p role="status">Opening your workspace…</p></main>;return <Workspace key={user?.uid||'example'}/>;}
+createRoot(document.getElementById('root')).render(<AuthProvider><WorkspaceSession/></AuthProvider>);

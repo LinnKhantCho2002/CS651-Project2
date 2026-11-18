@@ -44,3 +44,7 @@ Tests run the real ADK workflow with injected responses and verify stage orderin
 Chrome/WebKit fixtures exercise preview, apply/undo, explicit save, stale results, invalid output, cancellation, account cleanup and mobile comparison. Chrome uses native encoded synthetic WebM. Windows WebKit without MediaRecorder explicitly skips recording. No paid Vertex calls or private media uploads are made by these tests. Live model quality and deployed acceptance still require team verification.
 
 SDK references: [Google ADK TypeScript quickstart](https://adk.dev/get-started/typescript/), [Google ADK JS](https://github.com/google/adk-js), and the pinned package's shipped Workflow/LlmAgent/BaseLlm/Runner/telemetry API types.
+
+## Review requirements before planning
+
+Open a saved, reviewed project in **My saved layouts** and choose **Generate requirements**. This uses the same ADK requirements stage as suggestions and stores the result with the review. Lists and conflicts show their source fields. Fix any conflicts and save the review before continuing. A changed review clears the generated result. Layout suggestions reuse the saved assessment when the reviewed inputs still match.

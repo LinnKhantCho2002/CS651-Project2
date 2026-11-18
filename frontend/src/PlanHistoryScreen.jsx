@@ -5,7 +5,7 @@ import {reportFailure, track} from './telemetry.js';
 const title = plan => plan.label === `Version ${plan.number}` ? plan.label : `Version ${plan.number}: ${plan.label}`;
 const date = value => new Date(value).toLocaleString();
 const summary = version => ({id: version.id, number: version.number, label: version.label, createdAt: version.createdAt, source: version.source, itemCount: version.project.items.length});
-export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, onBusy, onSaved, onOpen, renderLayout}) {
+export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, onBusy, onSaved, onDiverged, onOpen, renderLayout}) {
   const [plans, setPlans] = useState([]), [cursor, setCursor] = useState(null), [detail, setDetail] = useState(null);
   const [label, setLabel] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState(''), [confirm, setConfirm] = useState(false);
   const active = useRef(null), pendingSave = useRef(null);
@@ -40,7 +40,14 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
       if (signal.aborted) return;
       pendingSave.current = null; setLabel(''); setDetail(result.version); setConfirm(false);
       setPlans(old => [summary(result.version), ...old.filter(plan => plan.id !== result.version.id)]);
-      onSaved(snapshot.revision, result.project); setMessage(`Saved plan version ${result.version.number}. Earlier versions are unchanged.`);
+      const editorState = ({room, items, review, layout, recommendationId}) => JSON.stringify({room, items, review, layout, recommendationId});
+      if (editorState(result.project) === editorState(result.version.project)) {
+        onSaved(snapshot.revision, result.project);
+        setMessage(`Saved plan version ${result.version.number}. Earlier versions are unchanged.`);
+      } else {
+        onDiverged();
+        setMessage(`Plan version ${result.version.number} is saved. The current project changed in another session. Reopen it before updating.`);
+      }
     });
   }
   function view(id) {

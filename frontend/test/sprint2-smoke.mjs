@@ -6,6 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {build} from 'esbuild';
 import {createApp} from '../../backend/src/app.js';
+import {reviewedRequirements} from '../../backend/src/services/requirements.js';
+import {reviewsMatch} from '../../backend/src/services/projects.js';
 import {readConfig} from '../../backend/src/config.js';
 import {validateAudio} from '../../backend/src/services/media.js';
 import {projectSchema, validate} from '../../backend/src/schemas.js';
@@ -131,6 +133,14 @@ const server = http.createServer(async (req, res) => {
       assert.ok(!project.review || analyses.get(project.review.analysisId) === uid);
       writes++; projects.set(project.id, {uid, project}); return send(res, 201, {project});
     }
+    const requirementsPath = path.match(/^\/api\/projects\/([^/]+)\/requirements$/);
+    if (req.method === 'POST' && requirementsPath) {
+      const id = requirementsPath[1], entry = projects.get(id);
+      if (entry?.uid !== uid) return missing(res);
+      const project = {...entry.project, requirements: reviewedRequirements(entry.project.review)};
+      projects.set(id, {uid, project});
+      return send(res, 200, {project});
+    }
     const historyPath = path.match(/^\/api\/projects\/([^/]+)\/plans(?:\/([^/]+))?$/);
     if (historyPath) {
       const [, id, versionId] = historyPath, entry = projects.get(id);
@@ -140,7 +150,13 @@ const server = http.createServer(async (req, res) => {
       if (entry.project.review) historyDb.rows.set(`${parentPath}/analyses/${entry.project.review.analysisId}`, {id: entry.project.review.analysisId});
       if (req.method === 'POST') {
         const result = await historyStore.savePlanVersion(uid, id, JSON.parse(await readBody(req)));
-        writes++; projects.set(id, {uid, project: result.project}); return send(res, 201, result);
+        writes++;
+        if (req.headers['x-fixture-plan-mode'] === 'lost-version-response') {
+          const otherTab = {...result.version.project, items: result.version.project.items.map((item, index) => index ? item : {...item, x: item.x + .25})};
+          projects.set(id, {uid, project: await historyStore.save(uid, id, otherTab)});
+          return send(res, 503, {error: {message: 'The version response was interrupted.'}});
+        }
+        projects.set(id, {uid, project: result.project}); return send(res, 201, result);
       }
       return send(res, 200, versionId ? {version: await historyStore.getPlanVersion(uid, id, versionId)} : await historyStore.listPlanVersions(uid, id, new URL(req.url, 'http://localhost').searchParams.get('cursor')));
     }
@@ -150,6 +166,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') return send(res, 200, {project: entry.project});
       if (req.method === 'DELETE') {if (historyDb.rows.has(`users/${uid}/projects/${id}`)) await historyStore.remove(uid, id); writes++; projects.delete(id); res.writeHead(204); return res.end();}
       const project = {...validate(projectSchema, JSON.parse(await readBody(req))), id, updatedAt: new Date().toISOString()};
+      if (entry.project.requirements && reviewsMatch(entry.project.review, project.review)) project.requirements = entry.project.requirements;
       writes++; projects.set(id, {uid, project}); return send(res, 200, {project});
     }
     return missing(res);
@@ -345,6 +362,11 @@ async function run(engine, browserType, options) {
     const first = [...projects.values()][0].project;
     assert.equal(first.review.inventory[0].name, 'Updated desk');
     assert.deepEqual(first.review.audio.goals, correctedGoals);
+    await button('Generate requirements').click();
+    await shown('Requirements generated and saved.');
+    await shown('Room requirements');
+    await shown('review.audio.goals[0]');
+
     assert.equal(first.items.length, 2); assert.equal(first.layout.source, 'photo-estimate');
     assert.equal(first.layout.startingItems[0].x, 3.9);
     assert.deepEqual(first.layout.door, {x: 5.2, y: 3.2, width: .8, depth: .8});
@@ -478,7 +500,13 @@ async function run(engine, browserType, options) {
     await savedView();
     await shown('No plan versions saved yet.');
     await page.getByLabel('Version label (optional)').fill('Clear entrance');
-    await button('Save plan version').click(); await shown('Saved plan version 1.');
+    await page.evaluate(() => {window.fixturePlanMode = 'lost-version-response';});
+    await button('Save plan version').click(); await shown('The version response was interrupted.');
+    await page.evaluate(() => {window.fixturePlanMode = 'success';});
+    await button('Save plan version').click(); await shown('The current project changed in another session.');
+    await shown('There are unsaved changes in this room.');
+    await button('Update project').click(); await shown('Saved Legacy renamed room.');
+
     await shown('Saved suggestion explanation');
     const versionOne = await historyStore.getPlanVersion('alpha', 'legacy-project', (await historyStore.listPlanVersions('alpha', 'legacy-project')).plans[0].id);
     assert.equal(versionOne.source, 'suggestion'); assert.equal(versionOne.editedSinceSuggestion, false);

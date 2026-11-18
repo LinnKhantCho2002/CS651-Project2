@@ -48,6 +48,18 @@ export const projectSchema = z.strictObject({
         door.x + door.width > layout.startingRoom.width + 1e-9 || door.y + door.depth > layout.startingRoom.depth + 1e-9) ctx.addIssue({code: 'custom', message: 'Layout provenance and geometry must match the reviewed inventory'});
   }
 });
+const sourcePaths = z.array(z.string().min(1).max(240)).min(1).max(4);
+const requirementEntry = z.strictObject({id: identifier, statement: text(1200), sourcePaths});
+export const requirementAssessmentSchema = z.strictObject({goals: z.array(text(600)).max(12), priorities: z.array(text(600)).max(12), unresolved: z.array(text(600)).max(12)});
+export const reviewedRequirementsSchema = z.strictObject({
+  version: z.literal(1),
+  status: z.enum(['ready', 'needs_resolution']),
+  constraints: z.array(requirementEntry).max(133),
+  mustHaves: z.array(requirementEntry).max(60),
+  preferences: z.array(requirementEntry).max(160),
+  conflicts: z.array(z.strictObject({id: identifier, message: text(1000), sourcePaths, resolution: z.literal('user_review_required')})).max(203),
+  assessment: requirementAssessmentSchema.optional(),
+}).refine(result => (result.status === 'needs_resolution') === (result.conflicts.length > 0));
 export const recommendationSchema = z.strictObject({id: identifier, room, items: layoutItems,
   summary: z.string().min(1).max(1000), goals: lines,
   changes: z.array(z.strictObject({itemId: identifier, reason: text(600)})).max(100),

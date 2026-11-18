@@ -2,12 +2,16 @@ import {applicationDefault, getApps, initializeApp} from 'firebase-admin/app';
 import {getFirestore} from 'firebase-admin/firestore';
 import {randomUUID, createHash} from 'node:crypto';
 import {ApiError} from '../errors.js';
-import {identifier, validate, recommendationSchema} from '../schemas.js';
+import {identifier, validate, recommendationSchema, reviewedRequirementsSchema} from '../schemas.js';
 import {checkRoomLayout} from '../../../shared/layout-geometry.js';
 const missing = () => new ApiError(404, 'PROJECT_NOT_FOUND', 'This project was not found in your account.');
 const missingVersion = () => new ApiError(404, 'PLAN_VERSION_NOT_FOUND', 'This plan version was not found in your project.');
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const digest = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+function reviewDigest(review) {
+  return digest(review ? {...review, inventory: review.inventory.map(item => ({...item, placement: item.placement ?? null}))} : null);
+}
+export const reviewsMatch = (left, right) => reviewDigest(left) === reviewDigest(right);
 const recommendationFingerprint = project => digest({room: project.room, items: project.items, analysisId: project.review?.analysisId,
   geometry: project.review?.geometry, brief: Object.fromEntries(['goals', 'retain', 'changes', 'priorities'].map(key => [key, project.review?.audio?.[key] || []]))});
 export class ProjectStore {
@@ -75,7 +79,8 @@ export class ProjectStore {
         const ids = receipt.plan.items.map(item => item.id);
         if (ids.length !== body.items.length || body.items.some(item => !ids.includes(item.id))) throw new ApiError(409, 'SUGGESTION_MISMATCH', 'The furniture inventory changed. Generate a new suggestion before saving its explanation.');
       }
-      const project = versionRef ? {...body, name: old.name} : body;
+      const requirements = old?.requirements && reviewsMatch(old.review, body.review) ? old.requirements : null;
+      const project = {...body, ...(versionRef ? {name: old.name} : {}), ...(requirements ? {requirements} : {})};
       const count = Number.isSafeInteger(old?.planVersionCount) ? old.planVersionCount : 0;
       const metadata = { ...(count ? {planVersionCount: count} : {}), ...(old?.latestPlanId ? {latestPlanId: old.latestPlanId} : {}) };
       let version;
@@ -106,6 +111,19 @@ export class ProjectStore {
     return versionRef ? {project, version: await this.getPlanVersion(uid, ref.id, versionRef.id), firstRecommendationVersion} : project;
   }
   async save(uid, id, body) {return this.commit(uid, id, body);}
+  async updateRequirements(uid, id, review, requirements) {
+    const ref = this.project(uid, id);
+    const result = validate(reviewedRequirementsSchema, requirements);
+    await this.db().runTransaction(async transaction => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists || snapshot.data().deleting) throw missing();
+      if (!reviewsMatch(snapshot.data().review, review)) {
+        throw new ApiError(409, 'REVIEW_CHANGED', 'The saved review changed during generation. Reopen the project and generate requirements again.');
+      }
+      transaction.update(ref, {requirements: result, updatedAt: new Date(this.now()).toISOString()});
+    });
+    return this.get(uid, id);
+  }
   async savePlanVersion(uid, projectId, {requestId, label, project}) {return this.commit(uid, validate(identifier, projectId), project, {requestId, label});}
   async listPlanVersions(uid, projectId, cursor) {
     await this.get(uid, projectId);
@@ -160,9 +178,9 @@ export class ProjectStore {
   // Transactional caps survive process restarts and count failed paid attempts.
   async assertPlanningSource(uid, analysisId, projectId) {
     if (projectId) {
-      await this.get(uid, projectId);
+      const project = await this.get(uid, projectId);
       const original = await this.project(uid, projectId).collection('analyses').doc(validate(identifier, analysisId)).get();
-      if (original.exists) return;
+      if (original.exists) return project;
     }
     // New analyses are staged; saved originals live below the owned project.
     await this.getAnalysis(uid, analysisId);

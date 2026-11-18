@@ -15,6 +15,7 @@
     "build": "npm run build --workspace frontend",
     "start": "npm start --workspace backend",
     "test": "npm test --workspace backend && node --test frontend/test/room-layout.test.mjs",
+    "test:requirements": "node --test backend/test/requirements.test.js",
     "check": "npm run build && npm test",
     "doctor": "node --env-file-if-exists=.env scripts/doctor.mjs"
   },

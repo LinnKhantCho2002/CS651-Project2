@@ -3,7 +3,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 
 // The authenticated API is the only source of durable projects. Drafts stay in memory.
-export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disabled, refreshKey = 0, onBusy, onHistory}) {
+export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
   const [projects, setProjects] = useState([]), [currentId, setCurrentId] = useState(null), [name, setName] = useState('');
   const [savedName, setSavedName] = useState(''), [busy, setBusy] = useState('loading'), [error, setError] = useState('');
   const [message, setMessage] = useState(''), [confirm, setConfirm] = useState(null);
@@ -51,6 +51,15 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
       setMessage(`Saved ${saved.name}. You can reopen it after signing in again.`);
     });
   }
+  function generateRequirements() {
+    if (unsaved || !currentId) return;
+    return run('generating', async signal => {
+      const project = await workspaceApi.generateRequirements(currentId, signal);
+      if (signal.aborted) return;
+      onRequirements(project);
+      setMessage(project.requirements.status === 'ready' ? 'Requirements generated and saved.' : 'Review the requirements conflicts below.');
+    });
+  }
   function remove(project) {
     return run('deleting', async signal => {
       await workspaceApi.remove(project.id, signal);
@@ -77,6 +86,9 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     <form onSubmit={save} className="project-form">
       <label className="form-label">Project name<input className="form-control" maxLength={80} required value={name} onChange={event => setName(event.target.value)} disabled={locked} /></label>
       <button className="btn btn-primary" disabled={locked}>{busy === 'saving' ? 'Saving…' : currentId ? 'Update project' : 'Save project'}</button>
+      {currentId&&canGenerate&&<button className="btn btn-outline-primary" type="button" disabled={locked || unsaved} onClick={generateRequirements}>
+        {busy === 'generating' ? 'Generating requirements…' : 'Generate requirements'}
+      </button>}
       <button className="btn btn-outline-primary" type="button" disabled={locked} onClick={() => unsaved ? setConfirm({type: 'new'}) : startNew()}>New project</button>
     </form>
     {unsaved && <p className="small muted mt-2 mb-0">There are unsaved changes in this room.</p>}

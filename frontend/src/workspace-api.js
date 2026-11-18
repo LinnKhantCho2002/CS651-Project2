@@ -34,6 +34,20 @@ function readVoice(value) {
   return {transcript: value.transcript, ...Object.fromEntries(voiceKeys.map(key => [key, value[key]]))};
 }
 
+function readRequirements(value) {
+  if (!object(value) || value.version !== 1 || !['ready', 'needs_resolution'].includes(value.status)) throw invalid();
+  const readItems = (items, conflict = false) => {
+    if (!Array.isArray(items) || items.length > 203) throw invalid();
+    return items.map(item => {
+      if (!object(item) || !text(item.id) || !item.id || !text(conflict ? item.message : item.statement) || !strings(item.sourcePaths) || !item.sourcePaths.length) throw invalid();
+      return conflict ? {id: item.id, message: item.message, sourcePaths: [...item.sourcePaths], resolution: item.resolution} : {id: item.id, statement: item.statement, sourcePaths: [...item.sourcePaths]};
+    });
+  };
+  const conflicts = readItems(value.conflicts, true);
+  if (!conflicts.every(item => item.resolution === 'user_review_required') || (value.status === 'ready' && conflicts.length)) throw invalid();
+  return {version: 1, status: value.status, constraints: readItems(value.constraints), mustHaves: readItems(value.mustHaves), preferences: readItems(value.preferences), conflicts};
+}
+
 // Validate response boundaries before displaying or loading a server-supplied layout.
 export function readAnalysis(value) {
   if (!object(value) || !text(value.id) || !value.id || value.status !== 'completed' ||
@@ -83,7 +97,8 @@ export function readProject(value) {
   }
   if (value.recommendationId != null && (!text(value.recommendationId) || !value.recommendationId || !review)) throw invalid();
   return {id: value.id, name: value.name, room: {width: value.room.width, depth: value.room.depth}, items, review, ...(layout ? {layout} : {}),
-    ...(value.recommendationId ? {recommendationId: value.recommendationId} : {}), updatedAt: value.updatedAt};
+    ...(value.recommendationId ? {recommendationId: value.recommendationId} : {}),
+    ...(value.requirements == null ? {} : {requirements: readRequirements(value.requirements)}), updatedAt: value.updatedAt};
 }
 
 export function readPlanVersion(value, projectId) {
@@ -141,6 +156,11 @@ export function createWorkspaceApi(request = apiRequest) {
     }
   }
   return {
+    async generateRequirements(projectId, signal) {
+      const project = readProject((await call(`/api/projects/${segment(projectId)}/requirements`, {method: 'POST', signal}))?.project);
+      if (project.id !== projectId || !project.requirements) throw invalid();
+      return project;
+    },
     async listVersions(projectId, cursor, signal) {
       const body = await call(`/api/projects/${segment(projectId)}/plans${cursor ? `?cursor=${segment(cursor)}` : ''}`, {signal});
       if (!Array.isArray(body?.plans) || body.plans.length > 20 || new Set(body.plans.map(plan => plan.id)).size !== body.plans.length ||
