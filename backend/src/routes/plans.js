@@ -35,7 +35,7 @@ export function planningRoutes({config, store, planner, telemetry}) {
     const saved = await run(() => store.assertPlanningSource(req.user.uid, project.review.analysisId, projectId));
     const requirements = saved?.requirements && reviewsMatch(saved.review, project.review) ? saved.requirements : null;
     await run(() => store.reservePlan(req.user.uid));
-    const plan = await run(() => planner.suggest(project, {...options, requirements}));
+    const plan = await telemetry.withGeminiCalls(req, recordCall => run(() => planner.suggest(project, {...options, requirements, recordCall})));
     await run(() => store.stagePlan(req.user.uid, project, plan, projectId));
     await telemetry.event('plan_suggested', telemetry.context(req), {furniture_count: project.items.length});
     res.status(201).json({plan});
@@ -44,7 +44,7 @@ export function planningRoutes({config, store, planner, telemetry}) {
     const saved = await run(() => store.get(req.user.uid, req.params.id));
     if (!saved.review) throw new ApiError(422, 'REVIEW_REQUIRED', 'Review the room analysis before generating requirements.');
     await run(() => store.reservePlan(req.user.uid));
-    const requirements = await run(() => planner.generateRequirements(saved, options));
+    const requirements = await telemetry.withGeminiCalls(req, recordCall => run(() => planner.generateRequirements(saved, {...options, recordCall})));
     const project = await run(() => store.updateRequirements(req.user.uid, saved.id, saved.review, requirements));
     await telemetry.event('requirements_generated', telemetry.context(req), {status: requirements.status});
     res.json({project});

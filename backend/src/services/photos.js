@@ -1,7 +1,7 @@
 import {randomBytes, createHash} from 'node:crypto';
 import {OAuth2Client} from 'google-auth-library';
 import {ApiError} from '../errors.js';
-import {logEvent} from './telemetry.js';
+import {logEvent, logExternalCall} from './telemetry.js';
 
 const scope = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
 const api = 'https://photospicker.googleapis.com/v1';
@@ -41,7 +41,7 @@ export class PhotosService {
     this.states.set(state, {uid, nonceHash: digest(nonce), codeVerifier, expiresAt: this.now() + 10 * 60_000});
     return {nonce, authorizationUrl: this.client().generateAuthUrl({scope: [scope], state, access_type: 'online', prompt: 'consent select_account', code_challenge: codeChallenge, code_challenge_method: 'S256'})};
   }
-  async callback({state, nonce, code, error}) {
+  async callback({state, nonce, code, error, requestId}) {
     const pending = typeof state === 'string' && this.states.get(state);
     if (!pending || pending.expiresAt < this.now() || !nonce || digest(nonce) !== pending.nonceHash) {
       throw new ApiError(400, 'INVALID_OAUTH_STATE', 'The Photos connection expired. Return to Roomwise and try again.');
@@ -51,7 +51,8 @@ export class PhotosService {
     if (typeof code !== 'string' || !code) throw new ApiError(400, 'MISSING_OAUTH_CODE', 'Google did not return an authorization code.');
     const client = this.client();
     try {
-      const {tokens} = await client.getToken({code, codeVerifier: pending.codeVerifier});
+      const {tokens} = await logExternalCall('google_photos', 'oauth_token_exchange', requestId,
+        () => client.getToken({code, codeVerifier: pending.codeVerifier}));
       if (!tokens.access_token || !tokens.scope?.split(' ').includes(scope)) throw new Error('Missing grant');
       await this.disconnect(pending.uid);
       client.setCredentials(tokens);

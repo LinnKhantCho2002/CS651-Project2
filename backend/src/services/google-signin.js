@@ -1,6 +1,7 @@
 import {randomBytes, createHash} from 'node:crypto';
 import {OAuth2Client} from 'google-auth-library';
 import {ApiError} from '../errors.js';
+import {logExternalCall} from './telemetry.js';
 const random = () => randomBytes(32).toString('hex');
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -28,14 +29,16 @@ export class GoogleSignInService {
     const authorizationUrl = client.generateAuthUrl({scope: ['openid', 'email', 'profile'], state, nonce: oidcNonce, access_type: 'online', prompt: 'select_account', code_challenge: codeChallenge, code_challenge_method: 'S256'});
     return {authorizationUrl, browserNonce};
   }
-  async callback({state, browserNonce, code, error}) {
+  async callback({state, browserNonce, code, error, requestId}) {
     const pending = typeof state === 'string' && this.states.get(state);
     if (!pending || pending.expiresAt <= this.now() || !browserNonce || digest(browserNonce) !== pending.browserNonceHash) throw new ApiError(400, 'INVALID_SIGN_IN_STATE', 'This sign-in expired. Please start again.');
     this.states.delete(state);
     if (error) return {status: 'canceled'};
     if (typeof code !== 'string' || !code) throw new ApiError(400, 'MISSING_SIGN_IN_CODE', 'Google did not return a sign-in code.');
     try {
-      const client = this.clientFactory(), {tokens} = await client.getToken({code, codeVerifier: pending.codeVerifier});
+      const client = this.clientFactory();
+      const {tokens} = await logExternalCall('google_sign_in', 'oauth_token_exchange', requestId,
+        () => client.getToken({code, codeVerifier: pending.codeVerifier}));
       if (!tokens.id_token) throw new Error('Missing identity token');
       const verified = await client.verifyIdToken({idToken: tokens.id_token, audience: this.config.googleSignIn.clientId});
       if (verified.getPayload()?.nonce !== pending.oidcNonce) throw new Error('Invalid identity nonce');

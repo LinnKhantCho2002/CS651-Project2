@@ -56,7 +56,7 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
     const browserNonce = cookie(req, 'rw_signin_nonce');
     res.clearCookie('rw_signin_nonce', nonceCookie);
     try {
-      const result = await signIn.callback({state: req.query.state, browserNonce, code: req.query.code, error: req.query.error});
+      const result = await signIn.callback({state: req.query.state, browserNonce, code: req.query.code, error: req.query.error, requestId: req.requestId});
       if (result.ticket) res.cookie('rw_signin_ticket', result.ticket, ticketCookie);
       res.redirect(303, `/login.html?signin=${result.status}`);
     } catch (error) {res.redirect(303, `/login.html?signin=${error.code === 'INVALID_SIGN_IN_STATE' ? 'expired' : 'failed'}`);}
@@ -71,7 +71,7 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
   app.get('/api/photos/oauth/callback', async (req, res, next) => {
     const nonce = (req.get('cookie') || '').split(';').map(value => value.trim()).find(value => value.startsWith('rw_photos_nonce='))?.slice('rw_photos_nonce='.length);
     res.clearCookie('rw_photos_nonce', cookieOptions);
-    try {const result = await photos.callback({state: req.query.state, nonce, code: req.query.code, error: req.query.error}); res.redirect(303, `/app.html?photos=${result}#editor`);}
+    try {const result = await photos.callback({state: req.query.state, nonce, code: req.query.code, error: req.query.error, requestId: req.requestId}); res.redirect(303, `/app.html?photos=${result}#editor`);}
     catch (error) {
       if (error.code === 'PHOTOS_CONSENT_FAILED') return res.redirect(303, '/app.html?photos=failed#editor');
       next(error);
