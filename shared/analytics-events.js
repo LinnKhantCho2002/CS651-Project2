@@ -23,4 +23,5 @@ export const browserEventLabels = Object.freeze({
 });
 
 export const ga4EventLabels = Object.freeze({...activityLabels, ...browserEventLabels,
-  page_view: 'Page views', session_start: 'Session starts', project_deleted: 'Projects deleted'});
+  page_view: 'Page views', session_start: 'Session starts', project_deleted: 'Projects deleted',
+  gemini_api_call: 'Gemini API calls'});

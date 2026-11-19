@@ -62,7 +62,7 @@ Keep `APP_ORIGIN` aligned and use Secure cookies on HTTPS. After deployment, ver
 
 [Runtime service-account check](evidence/sprint-2/runtime-service-account.json) proved native ffprobe decoding, Firestore access/cleanup and actual Gemini photo inference using production ADC. [Signed-in browser checks](evidence/sprint-2/deployed-browser.json) proved actual account-owned project create, reload/reopen, update, database-console fields and cleanup. A controlled stale-project 404 produced a safe frontend error in [Cloud Logging](evidence/sprint-2/client-error-logging.json), followed by a successful project-list refresh. Only the newly created verification record was removed.
 
-GA4 client configuration is enabled; the server secret/report receipts are still blocked by university Analytics-console access. New-photo/fresh-physical-microphone analysis and two actual teammate workflows are separate pending gates. Photos connections are ephemeral and require reconnecting after deployment. [Complete scope and remaining work](sprint-2.md).
+At the November 5 check, the university Analytics-console restriction prevented GA4 server verification. The November 18 cutover restored browser collection, Measurement Protocol delivery, and dashboard reporting on a standalone property. See the [current analytics setup](wiki/Analytics%2BLogging.md). Photos connections are ephemeral and require reconnecting after deployment.
 
 ## Suggested layout rollout
 

@@ -17,14 +17,20 @@ function fixture(t) {
 }
 test('sign-in uses identity scopes only and a browser-bound single-use credential ticket', async t => {
   const {service, pending} = fixture(t), started = await service.start();
+  const log = t.mock.method(console, 'log', () => {});
   assert.deepEqual(pending().scope, ['openid', 'email', 'profile']);
   assert.equal(pending().code_challenge_method, 'S256');
   await assert.rejects(service.callback({state: pending().state, browserNonce: 'forged', code: 'test'}), {code: 'INVALID_SIGN_IN_STATE'});
-  const result = await service.callback({state: pending().state, browserNonce: started.browserNonce, code: 'test'});
+  const result = await service.callback({state: pending().state, browserNonce: started.browserNonce, code: 'test', requestId: 'request-test'});
   assert.equal(result.status, 'complete'); assert.equal('idToken' in result, false);
   assert.deepEqual(service.consume(result.ticket), {idToken: 'test-google-id-token'});
   assert.throws(() => service.consume(result.ticket), {code: 'SIGN_IN_TICKET_EXPIRED'});
   await assert.rejects(service.callback({state: pending().state, browserNonce: started.browserNonce, code: 'test'}), {code: 'INVALID_SIGN_IN_STATE'});
+  assert.equal(log.mock.callCount(), 1);
+  const {durationMs, ...fields} = JSON.parse(log.mock.calls[0].arguments[0]);
+  assert.ok(durationMs >= 0);
+  assert.deepEqual(fields, {severity: 'INFO', event: 'external_api', provider: 'google_sign_in',
+    operation: 'oauth_token_exchange', requestId: 'request-test', outcome: 'completed'});
 });
 test('canceled, expired, and nonce-mismatched sign-ins cannot create usable credentials', async t => {
   const {service, pending, advance, forgeNonce} = fixture(t);

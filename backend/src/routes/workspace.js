@@ -38,8 +38,11 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
       }
       if (controller.signal.aborted) throw new ApiError(504, 'ANALYSIS_TIMEOUT', 'The request was canceled. Try again.');
       await store.reserveAnalysis(req.user.uid);
-      const photo = await model.photo(images, controller.signal, req.requestId);
-      const voice = await model.audio(audio, controller.signal, req.requestId);
+      const {photo, voice} = await telemetry.withGeminiCalls(req, async recordCall => {
+        const photo = await model.photo(images, controller.signal, req.requestId, recordCall);
+        const voice = await model.audio(audio, controller.signal, req.requestId, recordCall);
+        return {photo, voice};
+      });
       if (!voice.transcript.trim()) throw new ApiError(422, 'NO_SPEECH', 'No clear speech was heard. Record your room goals again.');
       const analysis = {id: randomUUID(), status: 'completed', photo, audio: voice, model: config.model.name, createdAt: new Date().toISOString()};
       await store.saveAnalysis(req.user.uid, analysis);
@@ -57,7 +60,7 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
   for (const method of ['post', 'patch']) router[method](method === 'post' ? '/projects' : '/projects/:id', async (req, res) => {
     const body = validate(projectSchema, req.body);
     const project = await store.save(req.user.uid, req.params.id, body);
-    await telemetry.event('project_saved', telemetry.context(req), {has_analysis: Boolean(body.review), operation: method === 'post' ? 'create' : 'update'});
+    await telemetry.event('project_saved', telemetry.context(req), {has_analysis: body.review ? 1 : 0, operation: method === 'post' ? 'create' : 'update'});
     res.status(method === 'post' ? 201 : 200).json({project});
   });
   router.delete('/projects/:id', async (req, res) => {await store.remove(req.user.uid, req.params.id); await telemetry.event('project_deleted', telemetry.context(req)); res.status(204).end();});

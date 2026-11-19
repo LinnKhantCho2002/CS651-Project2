@@ -24,10 +24,15 @@ const stages = {
   room_explanation: {summary: 'A more open entrance.', steps: ['Move the desk, then the sofa.'], tradeoffs: ['Window positions are unknown.'], unmetGoals: []},
 };
 test('actual ADK workflow runs requirements/layout/explanation through the existing Vertex boundary and validates before explaining', async () => {
-  const calls = [], draft = planningDraft(), before = structuredClone(draft);
-  const planner = new LayoutPlanner(config(), {model: {generate: async (kind, schema, parts) => {calls.push({kind, text: JSON.stringify(parts)}); return structuredClone(stages[kind]);}}});
-  const plan = await planner.suggest(draft);
+  const calls = [], observed = [], draft = planningDraft(), before = structuredClone(draft);
+  const planner = new LayoutPlanner(config(), {model: {generate: async (kind, _schema, parts, _signal, _requestId, recordCall) => {
+    calls.push({kind, text: JSON.stringify(parts)});
+    recordCall(kind, 'completed');
+    return structuredClone(stages[kind]);
+  }}});
+  const plan = await planner.suggest(draft, {recordCall: (kind, outcome) => observed.push({kind, outcome})});
   assert.deepEqual(calls.map(call => call.kind), ['room_requirements', 'room_layout', 'room_explanation']);
+  assert.deepEqual(observed, calls.map(({kind}) => ({kind, outcome: 'completed'})));
   assert.ok(calls[0].text.includes('Clear doorway')); assert.equal(calls[0].text.includes('Private words'), false);
   assert.ok(calls[1].text.includes('requirements')); assert.ok(calls[2].text.includes('checkedCandidate'));
   assert.equal(plan.items[0].x, 1); assert.equal(plan.items[0].width, draft.items[0].width);
