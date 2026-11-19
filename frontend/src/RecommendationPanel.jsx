@@ -1,3 +1,4 @@
+import {PlacementReasons} from './PlacementReasons.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 import {reportFailure} from './telemetry.js';
@@ -41,7 +42,7 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
         <section><h4>Suggested layout</h4>{renderLayout(plan.items, plan.room, plan.door, 'Suggested top-down room plan')}</section>
       </div>
       {!!plan.goals.length && <><h4>Goals considered</h4><ul>{plan.goals.map((goal, i) => <li key={i}>{goal}</li>)}</ul></>}
-      <h4>Furniture changes</h4><ul>{plan.changes.map(change => <li key={change.itemId}><strong>{plan.items.find(item => item.id === change.itemId)?.name}:</strong> {change.reason}</li>)}</ul>
+      <h4>Why these placements</h4><PlacementReasons plan={plan}/>
       {[['steps', 'Moving steps'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Goals still to resolve'], ['cautions', 'Check in your room']].map(([key, label]) => plan[key].length > 0 && <section key={key}><h4>{label}</h4><ul>{plan[key].map((line, i) => <li key={i}>{line}</li>)}</ul></section>)}
       {!applied && <div className="photo-actions"><button className="btn btn-primary" disabled={disabled || pending || stale} onClick={() => {if (onApply(plan)) setApplied(true);}}>Apply suggested layout</button><button className="btn btn-outline-primary" disabled={pending} onClick={() => {setPlan(null); setError('');}}>Keep current layout</button></div>}
     </div>}

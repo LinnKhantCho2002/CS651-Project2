@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createApp} from '../src/app.js';
 import {readConfig} from '../src/config.js';
+import {recommendationSchema} from '../src/schemas.js';
 import {ApiError} from '../src/errors.js';
 import {LayoutPlanner} from '../src/services/planner.js';
 import {validateSuggestion} from '../../shared/layout-suggestions.js';
@@ -21,7 +22,9 @@ export function planningDraft() {
 const stages = {
   room_requirements: {goals: ['Clear doorway'], priorities: ['Keep room to move'], unresolved: []},
   room_layout: {placements: [{id: 'desk', x: 1, y: 1, angle: 0, reason: 'Keep the entrance open.'}, {id: 'sofa', x: 4, y: 2, angle: 0, reason: 'Retain the sofa.'}]},
-  room_explanation: {summary: 'A more open entrance.', steps: ['Move the desk, then the sofa.'], tradeoffs: ['Window positions are unknown.'], unmetGoals: []},
+  room_explanation: {summary: 'A more open entrance.', steps: ['Move the desk, then the sofa.'], tradeoffs: ['Window positions are unknown.'], unmetRequirementIds: [], changes: [
+    {itemId: 'desk', reason: 'The desk at X 1 m and Y 1 m leaves the reviewed door area clear.', requirementIds: ['goals-0', 'door-clearance']},
+    {itemId: 'sofa', reason: 'Keep the sofa at X 4 m and Y 2 m, as requested.', requirementIds: ['retain-0']}]},
 };
 test('actual ADK workflow runs requirements/layout/explanation through the existing Vertex boundary and validates before explaining', async () => {
   const calls = [], draft = planningDraft(), before = structuredClone(draft);
@@ -33,6 +36,50 @@ test('actual ADK workflow runs requirements/layout/explanation through the exist
   assert.equal(plan.items[0].x, 1); assert.equal(plan.items[0].width, draft.items[0].width);
   assert.deepEqual(draft, before); assert.deepEqual(plan.room, draft.room);
 });
+test('explanation links use exact reviewed statements and checked positions rather than layout-agent reasons', async () => {
+  const draft = planningDraft(), calls = [];
+  draft.review.audio.goals.push('Get natural light');
+  draft.review.inventory[0].observation = 'x'.repeat(1000);
+  const planner = new LayoutPlanner(config(), {model: {generate: async (kind, _schema, parts) => {
+    calls.push({kind, text: JSON.stringify(parts)}); const value = structuredClone(stages[kind]);
+    if (kind === 'room_requirements') {value.goals = ['An invented model goal']; value.unresolved = ['Another invented requirement'];}
+    if (kind === 'room_layout') {value.placements[0].x = 1.004; value.placements[0].reason = 'Invented window reasoning';}
+    if (kind === 'room_explanation') value.unmetRequirementIds = ['goals-1', 'observation-0'];
+    return value;
+  }}});
+  const plan = await planner.suggest(draft);
+  assert.deepEqual(plan.goals, draft.review.audio.goals);
+  assert.equal(plan.items[0].x, 1);
+  assert.equal(plan.changes[0].reason, stages.room_explanation.changes[0].reason);
+  assert.equal(calls.at(-1).text.includes('Invented window reasoning'), false);
+  assert.equal(calls.at(-1).text.includes('1.004'), false, 'explanation sees the rounded, validated candidate');
+  assert.deepEqual(plan.requirements.find(entry => entry.id === 'goals-0'), {id: 'goals-0', statement: 'Clear doorway', sourcePaths: ['review.audio.goals[0]']});
+  assert.deepEqual(plan.unmetGoals, ['Get natural light', 'Desk: ' + 'x'.repeat(1000)]);
+  assert.equal(recommendationSchema.safeParse(plan).success, true);
+  assert.equal(plan.requirements.some(entry => entry.statement === 'An invented model goal'), false);
+  assert.equal(JSON.stringify(plan).includes('invented'), false);
+});
+
+test('unlinked, incomplete or blank explanation output is rejected without changing the draft', async () => {
+  for (const mutate of [
+    value => {value.changes[0].requirementIds = ['invented-window-goal'];},
+    value => {value.unmetRequirementIds = ['invented-goal'];},
+    value => {value.changes[1].itemId = 'invented-furniture';},
+    value => {value.changes[1] = value.changes[0];},
+    value => {value.changes.pop();},
+    value => {value.changes[0].reason = ' ';},
+    value => {value.changes[0].requirementIds = [];},
+    value => {value.steps = [];},
+  ]) {
+    const draft = planningDraft(), before = structuredClone(draft);
+    const planner = new LayoutPlanner(config(), {model: {generate: async kind => {
+      const value = structuredClone(stages[kind]); if (kind === 'room_explanation') mutate(value); return value;
+    }}});
+    await assert.rejects(planner.suggest(draft), error => error.status === 502);
+    assert.deepEqual(draft, before);
+  }
+});
+
 test('invalid geometry stops ADK before the explanation call and never mutates the original arrangement', async () => {
   const calls = [], draft = planningDraft(), before = structuredClone(draft);
   const planner = new LayoutPlanner(config(), {model: {generate: async kind => {

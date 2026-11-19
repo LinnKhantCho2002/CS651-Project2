@@ -89,7 +89,8 @@ export class ProjectStore {
         const warnings = checkRoomLayout(body.items, body.room, body.review?.geometry.door || null);
         version = {number: count + 1, label: versionRequest.label || `Version ${count + 1}`, createdAt: updatedAt, project,
           analysisId: analysisId || null, source: receipt ? 'suggestion' : 'manual', recommendation: receipt?.plan || null,
-          editedSinceSuggestion: !!receipt && receipt.appliedFingerprint !== recommendationFingerprint(body),
+          editedSinceSuggestion: !!receipt && (receipt.appliedFingerprint !== recommendationFingerprint(body) ||
+            !!receipt.sourceReviewDigest && receipt.sourceReviewDigest !== reviewDigest(body.review)),
           validation: {warnings: warnings.slice(0, 100), warningCount: warnings.length, doorwayChecked: !!body.review?.geometry.door.confirmed},
           requestFingerprint: fingerprint};
         metadata.planVersionCount = count + 1; metadata.latestPlanId = versionRef.id;
@@ -152,7 +153,7 @@ export class ProjectStore {
   async stagePlan(uid, draft, plan, projectId) {
     const safePlan = validate(recommendationSchema, plan);
     await this.owner(uid).collection('planningDrafts').doc(safePlan.id).create({plan: safePlan, analysisId: draft.review.analysisId,
-      projectId: projectId || null, appliedFingerprint: recommendationFingerprint({...draft, items: safePlan.items}), hasSavedVersion: false,
+      projectId: projectId || null, sourceReviewDigest: reviewDigest(draft.review), appliedFingerprint: recommendationFingerprint({...draft, items: safePlan.items}), hasSavedVersion: false,
       expiresAt: new Date(this.now() + 24 * 60 * 60 * 1000)});
   }
   async remove(uid, id) {
@@ -194,7 +195,7 @@ export class ProjectStore {
     const owner = createHash('sha256').update(uid).digest('hex');
     await this.db().runTransaction(async transaction => {
       const data = (await transaction.get(ref)).data() || {count: 0, users: {}};
-      if (data.count >= (this.config.planning?.dailyLimit || 5) || (data.users[owner] || 0) >= 3) throw new ApiError(429, 'PLANNING_DAILY_LIMIT', 'The daily suggestion limit has been reached. You can still edit and save your room manually.');
+      if (data.count >= (this.config.planning?.dailyLimit || 5) || (data.users[owner] || 0) >= (this.config.planning?.userDailyLimit || 3)) throw new ApiError(429, 'PLANNING_DAILY_LIMIT', 'The daily suggestion limit has been reached. You can still edit and save your room manually.');
       transaction.set(ref, {count: data.count + 1, users: {...data.users, [owner]: (data.users[owner] || 0) + 1}});
     });
   }

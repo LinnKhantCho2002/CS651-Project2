@@ -108,3 +108,35 @@ test('planning source checks support owned staged and saved analyses, with persi
   const quota = [...db.rows].find(([key]) => key.startsWith('planUsage/'))[1];
   assert.equal(quota.count, 5); assert.equal(Object.hasOwn(quota.users, 'alice'), false);
 });
+
+
+test('planning caps retain defaults and accept only bounded whole-day limits', () => {
+  assert.equal(readConfig({}).planning.dailyLimit, 5);
+  assert.equal(readConfig({}).planning.userDailyLimit, 3);
+  for (const [raw, global, user] of [['10', 10, 10], ['999', 10, 10], ['4.9', 4, 4], ['-1', 1, 1], ['', 5, 3], ['invalid', 5, 3], ['Infinity', 5, 3], ['0', 5, 3]]) {
+    const result = readConfig({PLANNING_DAILY_LIMIT: raw, PLANNING_USER_DAILY_LIMIT: raw}).planning;
+    assert.equal(result.dailyLimit, global); assert.equal(result.userDailyLimit, user);
+  }
+});
+test('raising planning caps preserves used attempts and permits ten total attempts without resetting the shared ledger', async () => {
+  const db = database(); let now = Date.UTC(2026, 10, 18, 12);
+  const original = new ProjectStore(readConfig({}), {db, now: () => now});
+  for (let i = 0; i < 3; i++) await original.reservePlan('alice');
+  await assert.rejects(original.reservePlan('alice'), {code: 'PLANNING_DAILY_LIMIT'});
+  const changed = new ProjectStore(readConfig({PLANNING_DAILY_LIMIT: '10', PLANNING_USER_DAILY_LIMIT: '10'}), {db, now: () => now});
+  for (let i = 3; i < 10; i++) await changed.reservePlan('alice');
+  await assert.rejects(changed.reservePlan('alice'), {code: 'PLANNING_DAILY_LIMIT'});
+  await assert.rejects(changed.reservePlan('bob'), {code: 'PLANNING_DAILY_LIMIT'});
+  assert.equal(db.rows.get('planUsage/2026-11-18').count, 10);
+  now += 24 * 60 * 60 * 1000;
+  await changed.reservePlan('alice');
+  assert.equal(db.rows.get('planUsage/2026-11-19').count, 1);
+  assert.equal(db.rows.get('planUsage/2026-11-18').count, 10);
+});
+test('the configurable per-account cap does not consume attempts when it rejects a request', async () => {
+  const db = database(), store = new ProjectStore(readConfig({PLANNING_DAILY_LIMIT: '10', PLANNING_USER_DAILY_LIMIT: '4'}), {db});
+  for (let i = 0; i < 4; i++) await store.reservePlan('alice');
+  await assert.rejects(store.reservePlan('alice'), {code: 'PLANNING_DAILY_LIMIT'});
+  await store.reservePlan('bob');
+  assert.equal([...db.rows.values()][0].count, 5);
+});

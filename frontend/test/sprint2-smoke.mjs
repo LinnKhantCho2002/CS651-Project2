@@ -124,7 +124,8 @@ const server = http.createServer(async (req, res) => {
       if (mode === 'invalid') items[0].width = .01;
       const plan = {id: `fixture-plan-${++serial}`, room: draft.room, items, summary: 'A clearer entrance for your room.',
         steps: ['Move the desk, then the sofa.'], tradeoffs: ['Check real walking space.'], unmetGoals: [], goals: draft.review.audio.goals,
-        cautions: ['Verify your furniture measurements.'], changes: items.map(item => ({itemId: item.id, reason: 'Keep the doorway clear.'})), model: 'fixture-model', createdAt: new Date().toISOString()};
+        requirements: [{id: 'goals-0', statement: draft.review.audio.goals[0], sourcePaths: ['review.audio.goals[0]']}],
+        cautions: ['Verify your furniture measurements.'], changes: items.map(item => ({itemId: item.id, reason: 'Keep the doorway clear.', requirementIds: ['goals-0']})), model: 'fixture-model', createdAt: new Date().toISOString()};
       await historyStore.stagePlan(uid, draft, plan, body.projectId);
       return send(res, 201, {plan});
     }
@@ -218,6 +219,10 @@ async function run(engine, browserType, options) {
       assert.equal(await locator.inputValue(), expected);
     };
     const shown = text => page.getByText(text, {exact: false}).first().waitFor();
+    const mobileFits = async () => {
+      try {await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, {timeout: 5000});}
+      catch (error) {console.error('Mobile layout bounds:', await page.evaluate(() => ({viewport: innerWidth, width: document.documentElement.scrollWidth, overflowing: [...document.querySelectorAll('main *')].filter(element => element.getBoundingClientRect().right > innerWidth + 1).slice(0, 8).map(element => ({tag: element.tagName, class: element.className, right: element.getBoundingClientRect().right}))}))); throw error;}
+    };
     const missingText = async text => assert.equal(await page.getByText(text, {exact: false}).count(), 0, text);
     await page.goto(`${url}/app.html`);
     await savedView(); await shown('You haven’t saved any projects yet.'); await editorView();
@@ -385,7 +390,7 @@ async function run(engine, browserType, options) {
     await shown('Plan versions — Fixture living room');
     await editorView();
     await page.setViewportSize({width: 390, height: 844});
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await mobileFits();
     await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
     await page.reload(); await savedView(); await button('Open Fixture living room').click(); await shown('Editing Fixture living room.');
     await valueEquals(page.getByLabel('Furniture 1', {exact: true}), 'Updated desk');
@@ -465,8 +470,10 @@ async function run(engine, browserType, options) {
     await button('Suggest a new layout').click(); await shown('A clearer entrance for your room.');
     assert.deepEqual(await canvasPositions(), beforePositions); assert.equal(writes, beforeSuggestionWrites);
     assert.equal(await page.getByRole('group', {name: 'Suggested top-down room plan', exact: true}).count(), 1);
+    assert.equal(await page.locator('.recommendation-panel .placement-reasons').getByText('From your reviewed requirements', {exact: true}).count(), 2);
+    await page.locator('.recommendation-panel .placement-reasons').getByText('Suggested position: X 1.00 m', {exact: false}).waitFor();
     await page.setViewportSize({width: 390, height: 844});
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await mobileFits();
     await page.locator('.recommendation-panel').screenshot({path: join(output, `${engine}-suggestion-fixture.png`)});
     await page.setViewportSize({width: 1280, height: 900});
     await button('Keep current layout').click(); assert.deepEqual(await canvasPositions(), beforePositions);
@@ -519,6 +526,8 @@ async function run(engine, browserType, options) {
     await shown('Saved suggestion explanation');
     const versionOne = await historyStore.getPlanVersion('alpha', 'legacy-project', (await historyStore.listPlanVersions('alpha', 'legacy-project')).plans[0].id);
     assert.equal(versionOne.source, 'suggestion'); assert.equal(versionOne.editedSinceSuggestion, false);
+    assert.equal(versionOne.recommendation.requirements[0].statement, legacySaved.review.audio.goals[0]);
+    await page.locator('.plan-version-detail .placement-reasons').getByText('Suggested position: X 1.00 m', {exact: false}).waitFor();
     await page.getByRole('link', {name: 'Room editor', exact: true}).click();
     await button('Move right').click();
     const secondPositions = await canvasPositions();
@@ -544,7 +553,7 @@ async function run(engine, browserType, options) {
     await button('Save plan version').click(); await shown('Saved plan version 3.');
     assert.deepEqual(await historyStore.getPlanVersion('alpha', 'legacy-project', versionOne.id), versionOne);
     await page.setViewportSize({width: 390, height: 844});
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await mobileFits();
     await page.locator('.plan-history').screenshot({path: join(output, `${engine}-plan-history-fixture.png`)});
     await page.setViewportSize({width: 1280, height: 900});
     // Pagination uses the actual store's sequence/cursor behavior.

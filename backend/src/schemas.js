@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {ApiError} from './errors.js';
+import {hasValidExplanationLinks} from '../../shared/explanation-links.js';
 import {validOutline} from '../../shared/layout-geometry.js';
 // Shared bounded DTOs reject unknown fields before persistence or inference.
 const text = (max = 1000) => z.string().max(max);
@@ -68,9 +69,10 @@ export const reviewedRequirementsSchema = z.strictObject({
 }).refine(result => (result.status === 'needs_resolution') === (result.conflicts.length > 0));
 export const recommendationSchema = z.strictObject({id: identifier, room, items: layoutItems,
   summary: z.string().min(1).max(1000), goals: lines,
-  changes: z.array(z.strictObject({itemId: identifier, reason: text(600)})).max(100),
-  steps: lines, tradeoffs: lines, unmetGoals: lines, cautions: lines,
-  model: text(120), createdAt: z.iso.datetime()});
+  changes: z.array(z.strictObject({itemId: identifier, reason: text(600), requirementIds: z.array(identifier).min(1).max(4).optional()})).max(100),
+  requirements: z.array(requirementEntry).min(1).max(100).optional(),
+  steps: lines, tradeoffs: lines, unmetGoals: z.array(text(1200)).max(30), cautions: lines,
+  model: text(120), createdAt: z.iso.datetime()}).refine(hasValidExplanationLinks);
 export const planVersionSaveSchema = z.strictObject({requestId: identifier, label: z.string().trim().max(80).default(''), project: projectSchema});
 export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512), itemIds: z.array(sourceId).min(1).max(12)}), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)})}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length);
 export function validate(schema, value) {

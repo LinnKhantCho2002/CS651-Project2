@@ -11,7 +11,7 @@ const draft = () => ({name: 'My room', room: {width: 6, depth: 4}, items: [{id: 
 const reviewed = () => ({...draft(), review: {analysisId: 'analysis-one', inventory: [{id: 'desk', name: 'Desk', observation: '', sourcePhotoIds: ['p1'], uncertainty: ''}],
   audio: {transcript: 'Work here', goals: ['Space to work'], retain: [], changes: [], priorities: [], measurements: []},
   geometry: {width: 6, depth: 4, confirmed: true, door: {x: 0, y: 3, width: 1, depth: 1, confirmed: true}}}});
-const plan = body => ({id: 'recommendation-one', room: body.room, items: body.items.map(item => ({...item, x: 3})), summary: 'More working space.', goals: ['Space to work'], changes: [{itemId: 'desk', reason: 'Clear the doorway.'}],
+const plan = body => ({id: 'recommendation-one', room: body.room, items: body.items.map(item => ({...item, x: 3})), summary: 'More working space.', goals: ['Space to work'], changes: [{itemId: 'desk', reason: 'Clear the doorway.', requirementIds: ['goals-0']}], requirements: [{id: 'goals-0', statement: body.review.audio.goals[0], sourcePaths: ['review.audio.goals[0]']}],
   steps: ['Move desk.'], tradeoffs: [], unmetGoals: [], cautions: ['Check real clearances.'], model: 'test-model', createdAt: new Date().toISOString()});
 const fixture = () => {const db = database(); let time = Date.now(); return {db, store: new ProjectStore(readConfig({}), {db, now: () => time}), advance: () => {time += 25 * 60 * 60 * 1000;}};};
 const save = (store, pid, body, requestId, label = '') => store.savePlanVersion('alice', pid, {requestId, label, project: validate(projectSchema, body)});
@@ -43,6 +43,10 @@ test('server receipts preserve AI explanations after expiry, identify later edit
   assert.equal(one.firstRecommendationVersion, true); assert.equal(one.version.editedSinceSuggestion, false);
   assert.deepEqual(one.version.recommendation, suggestion);
   assert.equal(db.rows.has(`users/alice/planningDrafts/${suggestion.id}`), false);
+  const changedReview = structuredClone(applied); changedReview.review.inventory[0].observation = 'Corrected placement observation';
+  const changed = await save(store, project.id, changedReview, 'changed-review');
+  assert.equal(changed.version.editedSinceSuggestion, true);
+  assert.deepEqual(changed.version.recommendation, suggestion);
   advance(); applied.items = applied.items.map(item => ({...item, x: 3.5}));
   const two = await save(store, project.id, applied, 'save-two');
   assert.equal(two.firstRecommendationVersion, false); assert.equal(two.version.editedSinceSuggestion, true);
@@ -107,4 +111,14 @@ test('history routes require verified identity and strict inputs even with plann
   assert.equal((await (await request()).json()).plans.length, 1);
   assert.equal(events.length, 1);
   assert.deepEqual(events.at(-1), ['plan_version_saved', null, {source: 'manual', edited_after_suggestion: false, first_recommendation_version: false}]);
+});
+
+test('legacy saved explanations without requirement links remain usable', async () => {
+  const {store} = fixture(), body = reviewed(), legacy = plan(body);
+  delete legacy.requirements; for (const change of legacy.changes) delete change.requirementIds;
+  await store.saveAnalysis('alice', {id: body.review.analysisId});
+  const project = await store.save('alice', null, body);
+  await store.stagePlan('alice', body, legacy, project.id);
+  const snapshot = await save(store, project.id, {...body, items: legacy.items, recommendationId: legacy.id}, 'legacy-version');
+  assert.deepEqual(snapshot.version.recommendation, legacy);
 });

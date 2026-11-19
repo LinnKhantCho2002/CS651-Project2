@@ -1,3 +1,8 @@
+const planningLimit = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number !== 0 ? Math.min(10, Math.max(1, Math.floor(number))) : fallback;
+};
+
 export function readConfig(env = process.env) {
   const origin = new URL(env.APP_ORIGIN || 'http://localhost:8080');
   if (!['http:', 'https:'].includes(origin.protocol) || origin.pathname !== '/' || origin.search || origin.hash) {
@@ -21,7 +26,7 @@ export function readConfig(env = process.env) {
     databaseEnabled: env.FIRESTORE_ENABLED === 'true',
     model: {enabled: env.GEMINI_ENABLED === 'true', project: env.GOOGLE_CLOUD_PROJECT || firebase.projectId, location: env.GOOGLE_CLOUD_LOCATION || 'global', name: env.GEMINI_MODEL || 'gemini-3.8-flash'},
     analysisDailyLimit: Math.min(20, Math.max(1, Number(env.ANALYSIS_DAILY_LIMIT) || 20)),
-    planning: {enabled: env.PLANNING_ENABLED === 'true', dailyLimit: Math.min(10, Math.max(1, Number(env.PLANNING_DAILY_LIMIT) || 5))},
+    planning: {enabled: env.PLANNING_ENABLED === 'true', dailyLimit: planningLimit(env.PLANNING_DAILY_LIMIT, 5), userDailyLimit: planningLimit(env.PLANNING_USER_DAILY_LIMIT, 3)},
     ga4: {measurementId: /^G-[A-Z0-9]+$/.test(env.GA4_MEASUREMENT_ID || '') ? env.GA4_MEASUREMENT_ID : '', apiSecret: env.GA4_API_SECRET || '',
       propertyId: /^\d{1,20}$/.test(env.GA4_PROPERTY_ID || '') ? env.GA4_PROPERTY_ID : ''},
     analytics: {

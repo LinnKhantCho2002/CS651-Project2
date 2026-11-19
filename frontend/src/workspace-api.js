@@ -3,6 +3,7 @@ import {apiRequest} from './auth.jsx';
 import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
 import {validateSuggestion, suggestionSignature} from '../../shared/layout-suggestions.js';
 import {validOutline} from '../../shared/layout-geometry.js';
+import {hasValidExplanationLinks, copyExplanationRequirements} from '../../shared/explanation-links.js';
 import {sameOutline} from '../../shared/reviewed-footprints.js';
 
 // Client limits are usability guards. The backend must independently enforce them.
@@ -115,14 +116,15 @@ export function readPlanVersion(value, projectId) {
   if (value.recommendation != null) {
     const source = value.recommendation;
     if (!object(source) || source.id !== project.recommendationId || !validRoom(source.room) || !text(source.summary) || source.summary.length > 1000 ||
-        !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(source[key]) && source[key].length <= 30 && source[key].every(line => line.length <= 1000)) ||
+        !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(source[key]) && source[key].length <= 30 && source[key].every(line => line.length <= (key === 'unmetGoals' ? 1200 : 1000))) ||
         !Array.isArray(source.changes) || source.changes.length > 100 || source.changes.some(change => !object(change) || !text(change.itemId) || !text(change.reason) || change.reason.length > 600)) throw invalid();
+    if (!hasValidExplanationLinks(source)) throw invalid();
     const originalItems = readLayoutItems(source.items);
     if (originalItems.length !== project.items.length || project.items.some(item => !originalItems.some(original => original.id === item.id)) ||
         source.changes.length !== originalItems.length || new Set(source.changes.map(change => change.itemId)).size !== originalItems.length || source.changes.some(change => !originalItems.some(item => item.id === change.itemId))) throw invalid();
     recommendation = {id: source.id, room: {width: source.room.width, depth: source.room.depth}, items: originalItems, summary: source.summary,
       ...Object.fromEntries(['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].map(key => [key, [...source[key]]])),
-      changes: source.changes.map(({itemId, reason}) => ({itemId, reason}))};
+      ...copyExplanationRequirements(source), changes: source.changes.map(({itemId, reason, requirementIds}) => ({itemId, reason, ...(requirementIds ? {requirementIds: [...requirementIds]} : {})}))};
   }
   if ((value.source === 'suggestion') !== !!recommendation || (!!project.recommendationId !== !!recommendation)) throw invalid();
   return {id: value.id, label: value.label, number: value.number, createdAt: value.createdAt, project, analysisId: value.analysisId,
@@ -134,7 +136,7 @@ export function readPlanVersion(value, projectId) {
 export function readSuggestion(value, draft) {
   const fail = () => new Error('The server returned an unreliable layout suggestion. Your current layout is unchanged.');
   if (!object(value) || !text(value.id) || !value.id || !text(value.summary) || !value.summary.trim() || value.summary.length > 1000 ||
-      !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(value[key]) && value[key].length <= 20 && value[key].every(line => line.length <= 1000)) ||
+      !['steps', 'tradeoffs', 'unmetGoals', 'goals', 'cautions'].every(key => strings(value[key]) && value[key].length <= 30 && value[key].every(line => line.length <= (key === 'unmetGoals' ? 1200 : 1000))) ||
       value.room?.width !== draft.room.width || value.room?.depth !== draft.room.depth || !Array.isArray(value.changes) || value.changes.length !== draft.items.length) throw fail();
   const items = readLayoutItems(value.items);
   if (items.some(item => {
@@ -143,11 +145,11 @@ export function readSuggestion(value, draft) {
   })) throw fail();
   let checked;
   try {checked = validateSuggestion(draft, items);} catch {throw fail();}
-  if (new Set(value.changes.map(change => change.itemId)).size !== draft.items.length || value.changes.some(change => !draft.items.some(item => item.id === change.itemId) || !text(change.reason) || change.reason.length > 600)) throw fail();
+  if (value.changes.some(change => !object(change)) || !hasValidExplanationLinks(value) || new Set(value.changes.map(change => change.itemId)).size !== draft.items.length || value.changes.some(change => !draft.items.some(item => item.id === change.itemId) || !text(change.reason) || change.reason.length > 600)) throw fail();
   const {x, y, width, depth} = draft.review.geometry.door;
   return {id: value.id, summary: value.summary, items: checked, room: {...draft.room}, door: {x, y, width, depth},
     steps: [...value.steps], tradeoffs: [...value.tradeoffs], unmetGoals: [...value.unmetGoals], goals: [...value.goals], cautions: [...value.cautions],
-    changes: value.changes.map(({itemId, reason}) => ({itemId, reason})), sourceSignature: suggestionSignature(draft), beforeItems: draft.items.map(item => ({...item}))};
+    ...copyExplanationRequirements(value), changes: value.changes.map(({itemId, reason, requirementIds}) => ({itemId, reason, ...(requirementIds ? {requirementIds: [...requirementIds]} : {})})), sourceSignature: suggestionSignature(draft), beforeItems: draft.items.map(item => ({...item}))};
 }
 export function createWorkspaceApi(request = apiRequest) {
   const json = (method, body, signal) => ({method, signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
