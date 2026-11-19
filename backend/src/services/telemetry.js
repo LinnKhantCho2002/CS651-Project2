@@ -28,11 +28,14 @@ export class Telemetry {
   // The media and planning flows each make at most three model calls per request.
   async withGeminiCalls(req, action) {
     const context = this.context(req), events = [];
-    const record = (operation, outcome) => {
-      if (!context || !geminiOperations.has(operation) || !['completed', 'failed'].includes(outcome)) return;
-      events.push({name: 'gemini_api_call', params: {operation, outcome}});
+    const startCall = operation => {
+      if (!context || !geminiOperations.has(operation)) return;
+      // A planning deadline can end the request before the provider settles.
+      const params = {operation, outcome: 'failed'};
+      events.push({name: 'gemini_api_call', params});
+      return outcome => {if (outcome === 'completed') params.outcome = outcome;};
     };
-    try {return await action(record);}
+    try {return await action(startCall);}
     finally {if (events.length) await this.deliver(context, events);}
   }
   async deliver(context, events) {

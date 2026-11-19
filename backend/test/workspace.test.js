@@ -122,6 +122,25 @@ test('analysis sends one GA4 event per Gemini attempt without media or identity 
     {client_id: '123.456', events: [geminiEvent('photo_analysis', 'completed'), geminiEvent('audio_analysis', 'failed')]},
   ]);
 });
+test('a planning deadline preserves telemetry for a provider call still in flight', async () => {
+  const config = readConfig({GA4_MEASUREMENT_ID: 'G-TEST', GA4_API_SECRET: 'test-private-secret'});
+  let payload, finish;
+  const telemetry = new Telemetry(config, {fetchImpl: async (_url, request) => {
+    payload = JSON.parse(request.body);
+    return {ok: true};
+  }});
+  const headers = {'X-Analytics-Client-Id': '123.456', 'X-Analytics-Session-Id': '789'};
+  const deadline = new ApiError(504, 'PLANNING_TIMEOUT', 'Planner deadline expired');
+  await assert.rejects(telemetry.withGeminiCalls({get: name => headers[name]}, startCall => {
+    startCall('room_requirements')('completed');
+    finish = startCall('room_layout');
+    throw deadline;
+  }), deadline);
+  finish('completed');
+  assert.deepEqual(payload.events.map(({params}) => [params.operation, params.outcome]), [
+    ['room_requirements', 'completed'], ['room_layout', 'failed'],
+  ]);
+});
 test('frontend caught failures are deduplicated, categorized, bounded and detached on sign-out', async () => {
   const {installErrorReporting, reportFailure} = await import('../../frontend/src/telemetry.js');
   const previous = globalThis.window, reports = [];

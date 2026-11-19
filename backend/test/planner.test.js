@@ -27,10 +27,10 @@ test('actual ADK workflow runs requirements/layout/explanation through the exist
   const calls = [], observed = [], draft = planningDraft(), before = structuredClone(draft);
   const planner = new LayoutPlanner(config(), {model: {generate: async (kind, _schema, parts, _signal, _requestId, recordCall) => {
     calls.push({kind, text: JSON.stringify(parts)});
-    recordCall(kind, 'completed');
+    recordCall(kind)('completed');
     return structuredClone(stages[kind]);
   }}});
-  const plan = await planner.suggest(draft, {recordCall: (kind, outcome) => observed.push({kind, outcome})});
+  const plan = await planner.suggest(draft, {recordCall: kind => outcome => observed.push({kind, outcome})});
   assert.deepEqual(calls.map(call => call.kind), ['room_requirements', 'room_layout', 'room_explanation']);
   assert.deepEqual(observed, calls.map(({kind}) => ({kind, outcome: 'completed'})));
   assert.ok(calls[0].text.includes('Clear doorway')); assert.equal(calls[0].text.includes('Private words'), false);
