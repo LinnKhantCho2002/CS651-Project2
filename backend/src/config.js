@@ -24,7 +24,11 @@ export function readConfig(env = process.env) {
     planning: {enabled: env.PLANNING_ENABLED === 'true', dailyLimit: Math.min(10, Math.max(1, Number(env.PLANNING_DAILY_LIMIT) || 5))},
     ga4: {measurementId: /^G-[A-Z0-9]+$/.test(env.GA4_MEASUREMENT_ID || '') ? env.GA4_MEASUREMENT_ID : '', apiSecret: env.GA4_API_SECRET || '',
       propertyId: /^\d{1,20}$/.test(env.GA4_PROPERTY_ID || '') ? env.GA4_PROPERTY_ID : ''},
-    analytics: {enabled: env.ANALYTICS_DASHBOARD_ENABLED === 'true', viewerUid: env.ANALYTICS_VIEWER_UID || ''},
+    analytics: {
+      enabled: env.ANALYTICS_DASHBOARD_ENABLED === 'true',
+      viewerUid: env.ANALYTICS_VIEWER_UID || '',
+      viewerEmails: new Set((env.ANALYTICS_VIEWER_EMAILS || '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean)),
+    },
     port: Number(env.PORT || 8080), origin: origin.origin, secureCookies: origin.protocol === 'https:', firebase, photos, googleSignIn,
     signInConfigured: Boolean(googleSignIn.clientId && googleSignIn.clientSecret),
     authConfigured: Object.values(firebase).every(Boolean), photosConfigured: Boolean(photos.clientId && photos.clientSecret),

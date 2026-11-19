@@ -20,6 +20,9 @@ export function requireAuth(verifyToken) {
       const claims = await verifyToken(match[1]);
       if (!claims.uid) throw new Error('Missing UID');
       req.user = {uid: claims.uid, email: claims.email || null, name: claims.name || null, admin: claims.admin === true};
+      if (claims.email_verified === true && claims.firebase?.sign_in_provider === 'google.com') {
+        req.verifiedGoogleEmail = claims.email;
+      }
       next();
     } catch (error) {
       if (error instanceof ApiError) return next(error);

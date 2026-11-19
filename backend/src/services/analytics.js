@@ -10,8 +10,11 @@ const day = 86_400_000;
 const count = value => Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
 const utcDate = milliseconds => new Date(milliseconds).toISOString().slice(0, 10);
 
-export function mayViewAnalytics(config, user) {
-  return config.analytics?.enabled && !!user && (user.admin || user.uid === config.analytics.viewerUid);
+export function mayViewAnalytics(config, user, verifiedGoogleEmail) {
+  return config.analytics?.enabled && !!user && (
+    user.admin || user.uid === config.analytics.viewerUid ||
+    config.analytics.viewerEmails?.has(verifiedGoogleEmail?.toLowerCase())
+  );
 }
 
 export class AnalyticsService {
