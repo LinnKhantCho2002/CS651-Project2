@@ -42,15 +42,29 @@ test('protected routes reject missing/invalid tokens and use verified identity',
   assert.equal((await request('/api/admin/customers', {headers: {Authorization: 'Bearer alice'}})).status, 403);
   assert.equal((await request('/api/admin/customers', {headers: {Authorization: 'Bearer admin'}})).status, 501);
 });
-test('analytics reports require an authorized UID or admin claim and accept only the dashboard date ranges', async t => {
+test('analytics reports authorize team Google identities, the legacy UID and admins', async t => {
+  const teamClaims = {
+    'viewer-one': {uid: 'one', email: 'ONE@example.test', email_verified: true, firebase: {sign_in_provider: 'google.com'}},
+    'viewer-two': {uid: 'two', email: 'two@example.test', email_verified: true, firebase: {sign_in_provider: 'google.com'}},
+    'unverified': {uid: 'unverified', email: 'one@example.test', email_verified: false, firebase: {sign_in_provider: 'google.com'}},
+    'other-provider': {uid: 'other', email: 'one@example.test', email_verified: true, firebase: {sign_in_provider: 'password'}},
+    'unlisted-google': {uid: 'unlisted', email: 'unlisted@example.test', email_verified: true, firebase: {sign_in_provider: 'google.com'}},
+    alice: {uid: 'alice'},
+    admin: {uid: 'admin', admin: true},
+  };
   const ranges = [];
   const request = await fixture(t, {
-    config: readConfig({ANALYTICS_DASHBOARD_ENABLED: 'true', ANALYTICS_VIEWER_UID: 'alice'}),
+    config: readConfig({ANALYTICS_DASHBOARD_ENABLED: 'true', ANALYTICS_VIEWER_UID: 'alice',
+      ANALYTICS_VIEWER_EMAILS: ' One@Example.test, two@example.test, '}),
+    verifyToken: async token => teamClaims[token],
     analyticsService: {report: async days => {ranges.push(days); return {days};}},
   });
   const headers = uid => ({Authorization: `Bearer ${uid}`});
   assert.equal((await request('/api/analytics')).status, 401);
-  assert.equal((await request('/api/analytics?uid=alice', {headers: headers('bob')})).status, 403);
+  for (const token of ['unverified', 'other-provider', 'unlisted-google']) {
+    assert.equal((await request('/api/analytics?uid=alice', {headers: headers(token)})).status, 403);
+    assert.equal((await (await request('/api/me', {headers: headers(token)})).json()).analytics, undefined);
+  }
   assert.equal((await request('/api/analytics?days=7&days=30', {headers: headers('alice')})).status, 400);
   assert.deepEqual(ranges, []);
   const report = await request('/api/analytics?days=30', {headers: headers('alice')});
@@ -58,7 +72,13 @@ test('analytics reports require an authorized UID or admin claim and accept only
   assert.deepEqual(await report.json(), {days: 30});
   assert.deepEqual(await (await request('/api/analytics', {headers: headers('admin')})).json(), {days: 7});
   assert.equal((await (await request('/api/me', {headers: headers('alice')})).json()).analytics, true);
-  assert.equal((await (await request('/api/me', {headers: headers('bob')})).json()).analytics, undefined);
+  for (const token of ['viewer-one', 'viewer-two']) {
+    assert.equal((await request('/api/analytics', {headers: headers(token)})).status, 200);
+    const session = await (await request('/api/me', {headers: headers(token)})).json();
+    assert.equal(session.analytics, true);
+    assert.equal(session.user.admin, false);
+    assert.equal((await request('/api/admin/customers', {headers: headers(token)})).status, 403);
+  }
 });
 test('unconfigured Photos fails explicitly and later features are not reported as working', async t => {
   const request = await fixture(t), headers = {Authorization: 'Bearer alice'};

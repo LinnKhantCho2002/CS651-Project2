@@ -78,9 +78,9 @@ export function createApp({config = readConfig(), verifyToken, photosService, si
     }
   });
   app.use('/api', requireAuth(verifyToken || firebaseVerifier(config)));
-  app.get('/api/me', (req, res) => res.json({user: req.user, ...(mayViewAnalytics(config, req.user) ? {analytics: true} : {})}));
+  app.get('/api/me', (req, res) => res.json({user: req.user, ...(mayViewAnalytics(config, req.user, req.verifiedGoogleEmail) ? {analytics: true} : {})}));
   app.get('/api/analytics', async (req, res) => {
-    if (!mayViewAnalytics(config, req.user)) throw new ApiError(403, 'ANALYTICS_ACCESS_REQUIRED', 'This account does not have access to Roomwise analytics.');
+    if (!mayViewAnalytics(config, req.user, req.verifiedGoogleEmail)) throw new ApiError(403, 'ANALYTICS_ACCESS_REQUIRED', 'This account does not have access to Roomwise analytics.');
     const range = req.query.days ?? '7';
     if (!['7', '30'].includes(range)) throw new ApiError(400, 'INVALID_ANALYTICS_RANGE', 'Select 7 or 30 days.');
     res.json(await analytics.report(Number(range)));
