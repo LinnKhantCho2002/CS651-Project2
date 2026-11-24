@@ -16,7 +16,7 @@ function voiceFieldProblem(label, lines) {
 export function startReview(analysis, room) {
   return {
     analysisId: analysis.id,
-    inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement}) => ({id, name, observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
+    inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement, shape}) => ({id, name, ...(shape ? {shape} : {}), observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
     audio: {...analysis.audio},
     geometry: {width: room.width, depth: room.depth, confirmed: false, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: false}},
   };
@@ -69,8 +69,10 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
         {!inventory.length && <p className="muted">No furniture has been confirmed. Add anything the analysis missed.</p>}
         {inventory.map((item, index) => {
           const photo = photoFootprint(item, geometry);
-          const dimensions = item.dimensions || {width: photo?.width, depth: photo?.depth, confirmed: false};
-          const footprintStatus = dimensions.confirmed
+          const raw = item.dimensions || {width: photo?.width, depth: photo?.depth, confirmed: false};
+          const diameter = item.diameter ?? (validMeasurements(raw) ? Math.min(raw.width, raw.depth) : undefined);
+          const dimensions = item.shape === 'round' ? {width:diameter, depth:diameter, confirmed:raw.confirmed} : raw;
+          const footprintStatus = item.shape === 'round' ? 'Round footprint. Adjust the shape or diameter in the editor.' : dimensions.confirmed
             ? photo?.outline ? 'Photo outline scaled to your confirmed measurements.' : 'Rectangular footprint from your confirmed measurements.'
             : item.dimensions ? 'Confirm the edited width and depth to use them.'
               : photo ? photo.outline ? 'Footprint outline and size estimated from the photo.' : 'Rectangular footprint estimated from the photo.'
@@ -80,13 +82,15 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           <label className="form-label w-100">Placement or size notes<textarea className="form-control" rows={2} maxLength={1000} value={item.observation || ''} onChange={event => editItem(item.id, {observation: event.target.value})} /></label>
           {item.uncertainty && <p className="small muted mb-1">Check: {item.uncertainty}</p>}
           {item.sourcePhotoIds?.length > 0 && <p className="small muted mb-2">Sources: {item.sourcePhotoIds.map(id => photoNames.get(id) || 'Selected photo').join(', ')}</p>}
-          <div className="dimension-grid review-furniture-size">
+          {item.shape === 'round' ? <GeometryField label={`Furniture ${index + 1} diameter (m)`} value={diameter}
+            onChange={d=>editItem(item.id,{diameter:undefined, dimensions:{width:d,depth:d,confirmed:false}})} />
+          : <div className="dimension-grid review-furniture-size">
             <GeometryField label={`Furniture ${index + 1} width (m)`} value={dimensions.width} onChange={width => editItem(item.id, {dimensions: {...dimensions, width, confirmed: false}})} />
             <GeometryField label={`Furniture ${index + 1} depth (m)`} value={dimensions.depth} onChange={depth => editItem(item.id, {dimensions: {...dimensions, depth, confirmed: false}})} />
-          </div>
+          </div>}
           <label className="review-check small"><input type="checkbox" checked={!!dimensions.confirmed} disabled={!validMeasurements(dimensions)} onChange={event => editItem(item.id, {dimensions: {...dimensions, confirmed: event.target.checked}})} /> I measured this furniture.</label>
           <p className="small muted">{footprintStatus}</p>
-          {photo && item.dimensions && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined})}>Use photo footprint</button>}
+          {photo && item.dimensions && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined, diameter:undefined})}>Use photo footprint</button>}
           <button className="btn btn-outline-primary btn-sm" aria-label={`Remove furniture ${index + 1}`} onClick={() => onChange({...review, inventory: inventory.filter(entry => entry.id !== item.id)})}>Remove</button>
         </div>;})}
         <button className="btn btn-outline-primary" disabled={inventory.length >= 100} onClick={() => onChange({...review, inventory: [...inventory, {id: crypto.randomUUID(), name: '', observation: '', sourcePhotoIds: [], uncertainty: ''}]})}>Add furniture</button>

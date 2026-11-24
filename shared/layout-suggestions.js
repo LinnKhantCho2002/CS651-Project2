@@ -19,7 +19,7 @@ export function planningProblem(draft) {
   if (inventory.size !== items.length) return 'Update the editable layout to match the reviewed furniture.';
   const remaining = items.find(item => {
     const source = reviewedFootprint(inventory.get(item.id), room);
-    return !source || source.width !== item.width || source.depth !== item.depth || !sameOutline(source.outline, item.outline);
+    return !source || source.shape !== item.shape || source.width !== item.width || source.depth !== item.depth || !sameOutline(source.outline, item.outline);
   });
   if (remaining) return `Review the photo footprint or confirm the width and depth of ${remaining.name}, then update the editable layout before requesting a suggestion.`;
   return '';

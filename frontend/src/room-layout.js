@@ -18,7 +18,7 @@ export function layoutProblem(review) {
 }
 export function layoutSignature(review) {
   if (!review) return '';
-  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions}) => ({id, name, placement, dimensions}))});
+  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter}) => ({id, name, placement, dimensions, shape, diameter}))});
 }
 export function buildRoomLayout(review) {
   const problem = layoutProblem(review); if (problem) throw new Error(problem);

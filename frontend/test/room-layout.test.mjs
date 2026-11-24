@@ -213,3 +213,30 @@ test('linked explanations survive suggestion and saved-version parsing without i
   assert.deepEqual(readSuggestion(plan, draft).unmetGoals, [longStatement]);
   assert.deepEqual(readPlanVersion({...version, recommendation: plan}, 'project').recommendation.unmetGoals, [longStatement]);
 });
+
+test('round shape replaces a stretched photo outline and survives save, planning and reload', () => {
+  const diamond = [{x:.5,y:0},{x:1,y:.5},{x:.5,y:1},{x:0,y:.5}];
+  const table = entry({name:'Round Side Table', placement:{x:.2,y:.3,width:.14,depth:.33,angle:0,outline:diamond}});
+  const legacy = review([table]);
+  const stored = {id:'p', name:'Window desk', review:legacy, ...buildRoomLayout(legacy)};
+  assert.deepEqual(readProject(stored).items[0].outline,diamond);
+  const corrected = review([{...table,shape:'round'}]);
+  const draft = readProject({...stored,review:corrected,...buildRoomLayout(corrected)});
+  assert.deepEqual([draft.items[0].shape,draft.items[0].width,draft.items[0].depth],['round',.84,.84]);
+  assert.equal(draft.items[0].outline,undefined);
+  assert.equal(planningProblem(draft),'');
+  assert.equal(validateSuggestion(draft,[{id:'desk',x:1,y:1,angle:90}])[0].shape,'round');
+  assert.deepEqual(reviewedFootprint({...table,shape:'round',diameter:.65},corrected.geometry),{shape:'round',width:.65,depth:.65});
+  assert.equal(reviewedFootprint({...table,shape:'rectangle'},corrected.geometry).outline,undefined);
+  assert.throws(()=>readProject({...draft,items:[{...draft.items[0],depth:1}]}));
+});
+
+test('clearance checks use a circular edge for other furniture and the doorway', () => {
+  const room = {width:6,depth:5};
+  const table = {x:1,y:1,name:'Table',width:1,depth:1,angle:0,shape:'round'};
+  const corner = {x:1,y:1,width:.1,depth:.1};
+  assert.deepEqual(checkRoomLayout([table],room,corner),[]);
+  assert.equal(checkRoomLayout([table],room,{...corner,x:1.45}).length,1);
+  assert.equal(checkRoomLayout([table,{...table,x:2}],room).length,0);
+  assert.equal(checkRoomLayout([table,{...table,x:1.9}],room).length,1);
+});

@@ -4,6 +4,7 @@ import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layo
 import {validateSuggestion, suggestionSignature} from '../../shared/layout-suggestions.js';
 import {validOutline, validWindows} from '../../shared/layout-geometry.js';
 import {hasValidExplanationLinks, copyExplanationRequirements} from '../../shared/explanation-links.js';
+import {validItemShape} from '../../shared/layout-geometry.js';
 import {sameOutline} from '../../shared/reviewed-footprints.js';
 
 // Client limits are usability guards. The backend must independently enforce them.
@@ -13,6 +14,7 @@ const object = value => value && typeof value === 'object' && !Array.isArray(val
 const text = value => typeof value === 'string';
 const number = value => Number.isFinite(value);
 const strings = value => Array.isArray(value) && value.every(text);
+const knownShape = shape => shape === undefined || shape === 'round' || shape === 'rectangle';
 const invalid = () => new Error('The server returned incomplete room information. Please try again.');
 const voiceKeys = ['goals', 'retain', 'changes', 'priorities', 'measurements'];
 
@@ -25,9 +27,10 @@ function readInventory(items) {
         !text(item.observation) || !strings(item.sourcePhotoIds) || !text(item.uncertainty)) throw invalid();
     ids.add(item.id);
     const {id, name, observation, sourcePhotoIds, uncertainty, placement, dimensions} = item;
+    if (!knownShape(item.shape) || (item.diameter !== undefined && !(number(item.diameter) && item.diameter > 0 && item.diameter <= 20))) throw invalid();
     if (placement != null && !validPlacement(placement)) throw invalid();
     if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
-    return {id, name, observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty,
+    return {id, name, observation, ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
       placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle,
         ...(placement.outline ? {outline: placement.outline.map(({x, y}) => ({x, y}))} : {})} : null,
       ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};
@@ -67,10 +70,10 @@ function readLayoutItems(items) {
         !['x', 'y', 'width', 'depth', 'angle'].every(key => number(item[key])) ||
         item.width <= 0 || item.depth <= 0 || item.width > 20 || item.depth > 20 ||
         item.x < 0 || item.y < 0 || ![0, 90].includes(item.angle) ||
-        !/^#[0-9a-f]{6}$/i.test(item.color || '') || (item.outline !== undefined && !validOutline(item.outline))) throw invalid();
+        !validItemShape(item) || !/^#[0-9a-f]{6}$/i.test(item.color || '') || (item.outline !== undefined && !validOutline(item.outline))) throw invalid();
     ids.add(item.id);
     const {id, name, x, y, width, depth, angle, color} = item;
-    return {id, name, x, y, width, depth, angle, color, ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
+    return {id, name, x, y, width, depth, angle, color, ...(item.shape ? {shape:item.shape} : {}), ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
   });
 }
 export function readProject(value) {
@@ -141,7 +144,7 @@ export function readSuggestion(value, draft) {
   const items = readLayoutItems(value.items);
   if (items.some(item => {
     const old = draft.items.find(entry => entry.id === item.id);
-    return !old || !sameOutline(item.outline, old.outline) || ['name', 'width', 'depth', 'color'].some(key => item[key] !== old[key]);
+    return !old || !sameOutline(item.outline, old.outline) || ['name', 'width', 'depth', 'color', 'shape'].some(key => item[key] !== old[key]);
   })) throw fail();
   let checked;
   try {checked = validateSuggestion(draft, items);} catch {throw fail();}

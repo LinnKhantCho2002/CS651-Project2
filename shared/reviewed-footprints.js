@@ -21,13 +21,22 @@ export function photoFootprint(entry, room) {
   };
 }
 
+export function shapedFootprint(size, shape, diameter) {
+  if (!size || !shape) return size;
+  if (shape === 'round') {
+    const d = diameter ?? Math.min(size.width, size.depth);
+    return {shape, width: d, depth: d};
+  }
+  return {shape, width: size.width, depth: size.depth};
+}
+
 export function reviewedFootprint(entry, room) {
   if (!entry) return null;
   const photo = photoFootprint(entry, room);
   const measured = entry.dimensions;
-  if (!measured) return photo;
+  if (!measured) return shapedFootprint(photo, entry.shape, entry.diameter);
   if (!measured.confirmed || !validMeasurements(measured)) return null;
-  return {...photo, width: measured.width, depth: measured.depth};
+  return shapedFootprint({...photo, width: measured.width, depth: measured.depth}, entry.shape, entry.diameter);
 }
 
 export function sameOutline(left, right) {

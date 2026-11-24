@@ -39,8 +39,37 @@ export function footprintVertices(item) {
     ? [(1 - y) * width, x * depth] : [x * width, y * depth]);
 }
 
+// Test the actual circular edge, including against concave photo outlines.
+function circleIntersects(circle, other) {
+  const radius = circle.width / 2;
+  const cx = circle.x + radius, cy = circle.y + radius;
+  if (other.shape === 'round') {
+    const r = other.width / 2;
+    return Math.hypot(cx - other.x - r, cy - other.y - r) < radius + r - 1e-9;
+  }
+  const vertices = footprintVertices(other);
+  const x = cx - other.x, y = cy - other.y;
+  let inside = false;
+  for (let i = 0; i < vertices.length; i++) {
+    const [ax, ay] = vertices[i], [bx, by] = vertices[(i + 1) % vertices.length];
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < radius - 1e-9) return true;
+    if ((ay > y) !== (by > y) && x < ax + (y - ay) * dx / dy) inside = !inside;
+  }
+  return inside;
+}
+
+export function validItemShape(item) {
+  if (item.shape === undefined) return true;
+  if (item.outline !== undefined) return false;
+  return item.shape === 'rectangle' || (item.shape === 'round' && item.width === item.depth);
+}
+
 export function footprintsOverlap(left, right) {
   if (!overlaps({...left, ...footprint(left)}, {...right, ...footprint(right)})) return false;
+  if (left.shape === 'round') return circleIntersects(left, right);
+  if (right.shape === 'round') return circleIntersects(right, left);
   if (!left.outline && !right.outline) return true;
   const ring = item => [footprintVertices(item).map(([x, y]) => [item.x + x, item.y + y])];
   return polygonClipping.intersection(ring(left), ring(right)).length > 0;
