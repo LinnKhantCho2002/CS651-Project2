@@ -1,3 +1,4 @@
+import {furnitureStyles,keepAppearance} from '../../shared/furniture-appearance.js';
 import {track} from './telemetry.js';
 import {apiRequest} from './auth.jsx';
 import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
@@ -72,11 +73,13 @@ function readLayoutItems(items) {
     if (!object(item) || !text(item.id) || !item.id || ids.has(item.id) || !text(item.name) ||
         !['x', 'y', 'width', 'depth', 'angle'].every(key => number(item[key])) ||
         item.width <= 0 || item.depth <= 0 || item.width > 20 || item.depth > 20 ||
+        (item.height !== undefined && (!number(item.height) || item.height < .01 || item.height > 20)) ||
+        (item.furnitureStyle !== undefined && !Object.hasOwn(furnitureStyles,item.furnitureStyle)) ||
         item.x < 0 || item.y < 0 || ![0, 90].includes(item.angle) ||
         !validItemShape(item) || !/^#[0-9a-f]{6}$/i.test(item.color || '') || (item.outline !== undefined && !validOutline(item.outline))) throw invalid();
     ids.add(item.id);
     const {id, name, x, y, width, depth, angle, color} = item;
-    return {id, name, x, y, width, depth, angle, color, ...(item.shape ? {shape:item.shape} : {}), ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
+    return {...keepAppearance({id, name, x, y, width, depth, angle, color},item), ...(item.shape ? {shape:item.shape} : {}), ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
   });
 }
 export function readProject(value) {

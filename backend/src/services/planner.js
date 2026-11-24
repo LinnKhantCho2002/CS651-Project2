@@ -7,6 +7,7 @@ import {reviewedRequirements} from './requirements.js';
 import {explanationSchema, linkedExplanation} from './explanations.js';
 export {explanationSchema};
 import {fitSuggestedLayout} from './fit-suggested-layout.js';
+import {floorPlanItem} from '../../../shared/furniture-appearance.js';
 import {planningProblem} from '../../../shared/layout-suggestions.js';
 
 // ADK debug/error output can include prompts. Application logs remain bounded
@@ -66,7 +67,7 @@ export class LayoutPlanner {
     }
     const layout = this.agent('room_layout', candidateSchema, 'Propose one improved arrangement addressing the requirements. Coordinates are meters from the top-left of the room; x grows right and y grows down. Width/depth are unrotated furniture sizes: at angle 90 their room-axis footprint is swapped. Optional outline vertices use the unrotated item frame as fractions of its width/depth. Return each ID exactly once with x, y, angle and a short reason. No overlaps, no footprints outside the room, no overlap with the confirmed door rectangle. Move furniture only; never resize, remove or add furniture.', options);
     const explanation = this.agent('room_explanation', explanationSchema, 'Explain the checked candidate in plain language using only the supplied reviewed requirements, original items and checked placements. Return one change for every furniture ID with a reason tied to that actual position/orientation and 1 to 4 IDs from the supplied requirements. Use those exact IDs; never add or rewrite a user requirement. Do not reuse layout-agent reasons as evidence. Give a nonempty prioritized moving checklist (or say to keep the checked arrangement if no moves are needed), tradeoffs and unmetRequirementIds for requests that cannot be established as satisfied. A request for natural light does not establish any window location; leave it unresolved when that evidence is missing. Footprint checks alone do not prove walking paths, exact clearance, lighting, accessibility or physical safety. Do not claim any unsupplied feature or requirement.', options);
-    const input = {room: draft.room, door: draft.review.geometry.door, windows: draft.review.geometry.windows || [], items: draft.items,
+    const input = {room: draft.room, door: draft.review.geometry.door, windows: draft.review.geometry.windows || [], items: draft.items.map(floorPlanItem),
       brief: Object.fromEntries(['goals', 'retain', 'changes', 'priorities'].map(key => [key, draft.review.audio[key]]))};
     return this.runWorkflow(async context => {
       const assessed = requirements.assessment ? requirements : await this.assess(context, {...input, requirements}, requirements, options);
@@ -75,7 +76,7 @@ export class LayoutPlanner {
       try {items = fitSuggestedLayout(draft, candidate.placements);} catch (error) {throw new ApiError(422, 'PLAN_CONFLICT', error.message);}
       const reviewed = reviewedRequirements(draft.review);
       const sources = [...reviewed.constraints, ...reviewed.mustHaves, ...reviewed.preferences];
-      const response = explanationSchema.parse((await context.runNode(explanation, {...input, requirements: sources, checkedCandidate: {placements: items}})).output);
+      const response = explanationSchema.parse((await context.runNode(explanation, {...input, requirements: sources, checkedCandidate: {placements: items.map(floorPlanItem)}})).output);
       const details = linkedExplanation(response, sources, items);
       return {id: randomUUID(), room: {...draft.room}, items, ...details, goals: draft.review.audio.goals.filter(goal => goal.trim()),
         cautions: ['Furniture sizes and positions remain estimates unless you measured them. Check the plan in the real room.'],

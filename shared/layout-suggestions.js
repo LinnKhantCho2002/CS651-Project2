@@ -1,9 +1,10 @@
+import {floorPlanItem} from './furniture-appearance.js';
 import {checkRoomLayout, validRoom, validDoor, round} from './layout-geometry.js';
 import {reviewedFootprint, sameOutline} from './reviewed-footprints.js';
 
 // This signature is a local change detector, never an authorization token.
 export function suggestionSignature(draft) {
-  return JSON.stringify({room: draft.room, items: draft.items, review: draft.review});
+  return JSON.stringify({room: draft.room, items: draft.items.map(floorPlanItem), review: draft.review});
 }
 export function planningProblem(draft) {
   const {room, items, review} = draft || {};

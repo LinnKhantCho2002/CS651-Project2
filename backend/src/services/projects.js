@@ -1,3 +1,4 @@
+import {floorPlanItem} from '../../../shared/furniture-appearance.js';
 import {applicationDefault, getApps, initializeApp} from 'firebase-admin/app';
 import {getFirestore} from 'firebase-admin/firestore';
 import {randomUUID, createHash} from 'node:crypto';
@@ -12,7 +13,7 @@ function reviewDigest(review) {
   return digest(review ? {...review, inventory: review.inventory.map(item => ({...item, placement: item.placement ?? null}))} : null);
 }
 export const reviewsMatch = (left, right) => reviewDigest(left) === reviewDigest(right);
-const recommendationFingerprint = project => digest({room: project.room, items: project.items, analysisId: project.review?.analysisId,
+const recommendationFingerprint = project => digest({room: project.room, items: project.items.map(floorPlanItem), analysisId: project.review?.analysisId,
   geometry: project.review?.geometry, brief: Object.fromEntries(['goals', 'retain', 'changes', 'priorities'].map(key => [key, project.review?.audio?.[key] || []]))});
 export class ProjectStore {
   constructor(config, {db, now = Date.now} = {}) {this.config = config; this.database = db; this.now = now;}

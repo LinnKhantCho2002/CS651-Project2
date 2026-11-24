@@ -1,3 +1,4 @@
+import {RoomViews} from './RoomPreview.jsx';
 import {MovingPlan} from './MovingPlan.jsx';
 import {PlacementReasons} from './PlacementReasons.jsx';
 import React, {useEffect, useRef, useState} from 'react';
@@ -69,7 +70,9 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
       {cursor && <button className="btn btn-outline-primary" disabled={locked} onClick={() => refresh(false)}>Load older versions</button>}
       {detail && <article className="plan-version-detail" aria-label={`Saved plan version ${detail.number}`}>
         <h3>{title(detail)}</h3><p className="small muted">Saved {date(detail.createdAt)}. Viewing this snapshot does not change the editor.</p>
+        <RoomViews key={detail.id} items={detail.project.items} room={detail.project.room} door={detail.project.review?.geometry.door} windows={detail.project.review?.geometry.windows}>
         {renderLayout(detail.project.items, detail.project.room, detail.project.review?.geometry.door, 'Saved plan version layout',detail.project.review?.geometry.windows)}
+        </RoomViews>
         <button type="button" className="btn btn-primary" onClick={()=>window.print()}>Print moving plan</button>
         <MovingPlan version={detail} renderLayout={renderLayout}/>
         <h4>Layout checks</h4><p>{detail.validation.warningCount ? `${detail.validation.warningCount} checks to review` : 'No footprint overlaps or boundary conflicts recorded.'} {!detail.validation.doorwayChecked && 'Doorway clearance was not confirmed for this snapshot.'}</p>

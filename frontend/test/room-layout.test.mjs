@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {buildRoomLayout, footprint, checkRoomLayout, layoutSignature, layoutProblem, validPlacement} from '../src/room-layout.js';
 import {footprintVertices, validOutline} from '../../shared/layout-geometry.js';
 import {reviewedFootprint} from '../../shared/reviewed-footprints.js';
-import {planningProblem, validateSuggestion} from '../../shared/layout-suggestions.js';
+import {suggestionSignature, planningProblem, validateSuggestion} from '../../shared/layout-suggestions.js';
 
 const outline = [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: .25}, {x: .25, y: .25}, {x: .25, y: 1}, {x: 0, y: 1}];
 const entry = (patch = {}) => ({id: 'desk', name: 'Desk', observation: 'Right wall', sourcePhotoIds: ['p'], uncertainty: 'Estimated',
@@ -256,4 +256,26 @@ test('two tables can have different outlines across build, read and planning', (
   const invalid = structuredClone(draft);
   invalid.review.inventory[1].customFootprint.outline = [{x:0,y:0},{x:1,y:1},{x:0,y:1},{x:1,y:0}];
   assert.throws(()=>readProject(invalid));
+});
+
+test('3D display edits preserve the floor-plan suggestion and the saved contour', async () => {
+  const {furnitureModel}=await import('../src/furniture-model.js');
+  const {Box3,Vector3,Raycaster}=await import('three');
+  const r=review(), draft={...buildRoomLayout(r),review:r};
+  const original=draft.items[0], prop={...original,height:1.04,furnitureStyle:'table'};
+  assert.equal(suggestionSignature(draft),suggestionSignature({...draft,items:[prop]}));
+  const group=furnitureModel(prop);
+  group.updateMatrixWorld(true);
+  const bounds=new Box3().setFromObject(group);
+  const approx=(a,b)=>assert.ok(Math.abs(a-b)<.0001);
+  approx(bounds.min.x,prop.x);approx(bounds.min.z,prop.y);
+  approx(bounds.max.y,prop.height);
+  approx(bounds.max.x-prop.x,prop.depth);approx(bounds.max.z-prop.y,prop.width);
+  // At 90 degrees the cutout lies toward the lower left of the room-axis box.
+  const hit=(x,z)=>new Raycaster(new Vector3(prop.x+x*prop.depth,3,prop.y+z*prop.width),new Vector3(0,-1,0)).intersectObject(group,true).length;
+  assert.equal(hit(.2,.8),0);assert.ok(hit(.9,.8)>0);
+  const circle=furnitureModel({...prop,shape:'round',outline:undefined,width:1,depth:1,angle:0});
+  circle.updateMatrixWorld(true);
+  const down=(x,z)=>new Raycaster(new Vector3(prop.x+x,3,prop.y+z),new Vector3(0,-1,0)).intersectObject(circle,true).length;
+  assert.equal(down(.04,.04),0);assert.ok(down(.5,.5)>0);
 });
