@@ -3,11 +3,11 @@ import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 
 // The authenticated API is the only source of durable projects. Drafts stay in memory.
-export function ProjectHistory({hasDraft, getDraft, onOpen, onNew, onSaved, dirty, mediaPending, onNameDirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
+export function ProjectHistory({hasDraft, onFirstEmpty, getDraft, onOpen, onNew, onSaved, dirty, mediaPending, onNameDirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
   const [projects, setProjects] = useState([]), [currentId, setCurrentId] = useState(null), [name, setName] = useState('');
   const [savedName, setSavedName] = useState(''), [busy, setBusy] = useState('loading'), [error, setError] = useState('');
   const [message, setMessage] = useState(''), [confirm, setConfirm] = useState(null);
-  const active = useRef(null);
+  const active = useRef(null), firstLoad = useRef(true);
   useEffect(() => {onBusy?.(!!busy || !!confirm); return () => onBusy?.(false);}, [busy, confirm, onBusy]);
   const unsaved = dirty || name !== savedName;
 
@@ -24,7 +24,11 @@ export function ProjectHistory({hasDraft, getDraft, onOpen, onNew, onSaved, dirt
   }
   const refresh = () => run('loading', async signal => {
     const next = await workspaceApi.list(signal);
-    if (!signal.aborted) setProjects(next);
+    if (!signal.aborted) {
+      setProjects(next);
+      if (firstLoad.current && !next.length && !location.hash) onFirstEmpty();
+      firstLoad.current = false;
+    }
   });
   useEffect(() => {refresh(); return () => active.current?.abort();}, [refreshKey]);
 

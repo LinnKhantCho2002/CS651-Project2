@@ -234,6 +234,7 @@ async function run(engine, browserType, options) {
     await shown('The everyday living room.'); await savedView();
     assert.equal(await button('Save project').count(),0);
     await page.goto(`${url}/app.html`);
+    await button('Choose room photos').waitFor(); await savedView();
     await shown('You haven’t saved any projects yet.');
     assert.equal(await button('Save project').count(),0);
     await button('Start my first room').click();
