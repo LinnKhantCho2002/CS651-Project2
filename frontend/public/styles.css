@@ -76,3 +76,43 @@
 .plan-legend {display:flex;flex-wrap:wrap;gap:.3rem 1.5rem;padding-left:1.3rem;margin:.6rem 0;font-size:.88rem;}
 .plan-legend li {margin-right:.35rem;}
 .mobile-compare button[aria-pressed="true"] {background:var(--green,#356449);color:white;}
+
+/* Share the container gutter so headings and navigation sit on the same edge. */
+main.container > .hero, main.container > .section {padding-inline:0;}
+.home-hero .container, .home-preview, .home-features {padding-inline:calc(var(--bs-gutter-x,1.5rem) * .5);}
+.page-section {padding-block:clamp(2rem,5vw,4.5rem);}
+.card-heading {font-size:1.35rem;letter-spacing:-.025em;}
+main, footer {overflow-wrap:anywhere;}
+.home-preview-heading .btn {white-space:normal;max-width:100%;}
+
+.login-layout {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);align-items:center;gap:clamp(2rem,6vw,5rem);}
+.login-layout .mini-graphic {height:auto;max-height:18rem;object-fit:contain;object-position:left center;}
+.login-layout .btn-link {color:var(--blue);}
+.planner-preview-frame figcaption, .sample-source .source-disclosure, .your-room-source .app-note {color:#4e5e52;}
+.dimension-grid, .review-measurements {align-items:end;}
+.dimension-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+.form-control, .form-select {max-width:100%;}
+.skip-link {position:absolute;inset:0 auto auto 0;transform:translateY(-150%);z-index:10;padding:.65rem 1rem;background:white;}
+.skip-link:focus {transform:none;}
+:where(a,button,input,textarea,select,[tabindex="0"]):focus-visible,
+.voice-brief label:has(input[type="file"]:focus-visible) {outline:3px solid #244f3e;outline-offset:3px;}
+@media (max-width:767px) {
+  .login-layout {grid-template-columns:minmax(0,1fr);gap:1.25rem;}
+  .login-layout .mini-graphic {display:none;}
+  .project-form > .btn, .project-list .photo-actions {flex:1 1 auto;}
+  .project-form > .form-label {flex-basis:100%;}
+}
+
+.btn-primary, .btn-outline-primary {
+  --bs-btn-active-bg:#254d36;
+  --bs-btn-active-border-color:#254d36;
+  --bs-btn-focus-shadow-rgb:53,100,73;
+}
+.btn-primary {
+  --bs-btn-bg:var(--blue);
+  --bs-btn-border-color:var(--blue);
+  --bs-btn-disabled-bg:var(--blue);
+  --bs-btn-disabled-border-color:var(--blue);
+}
+.btn:focus-visible {outline:3px solid #244f3e;outline-offset:3px;}
+.editor-canvas.readonly .furniture[role="img"] {cursor:default;}

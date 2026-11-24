@@ -41,7 +41,12 @@ function FurnitureItem({item,selected,editable,onSelect,onMove,example,svgRef,ma
  function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(svgRef.current.getScreenCTM().inverse())}
  function start(e){onSelect(item.id);if(!editable)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={point:point(e),x:item.x,y:item.y};}
  function move(e){if(!drag.current)return;const p=point(e),s=drag.current;onMove(item.id,{x:s.x+(p.x-s.point.x)/scale,y:s.y+(p.y-s.point.y)/scale})}
- return <g transform={`translate(${40+item.x*scale} ${40+item.y*scale})`} className={'furniture '+(selected?'chosen':'')} role="button" tabIndex="0" aria-label={'Select '+item.name.toLowerCase()} aria-pressed={selected} data-item={item.id} data-x={item.x} data-y={item.y} onPointerDown={start} onPointerMove={move} onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null} onLostPointerCapture={()=>drag.current=null} onClick={()=>onSelect(item.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.id)}if(editable&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();onMove(item.id,{x:item.x+(e.key==='ArrowRight'?.1:e.key==='ArrowLeft'?-.1:0),y:item.y+(e.key==='ArrowDown'?.1:e.key==='ArrowUp'?-.1:0)})}}}>
+ function handleKey(event) {
+   if(event.key==='Enter' || event.key===' ') {event.preventDefault();onSelect(item.id);return;}
+   const delta = {ArrowUp:[0,-.1],ArrowDown:[0,.1],ArrowLeft:[-.1,0],ArrowRight:[.1,0]}[event.key];
+   if(editable && delta) {event.preventDefault();onMove(item.id,{x:item.x+delta[0],y:item.y+delta[1]});}
+ }
+ return <g transform={`translate(${40+item.x*scale} ${40+item.y*scale})`} className={'furniture '+(selected?'chosen':'')} role={onSelect?'button':'img'} tabIndex={onSelect?0:undefined} aria-label={onSelect?'Select '+item.name.toLowerCase():item.name} aria-pressed={onSelect?selected:undefined} data-item={item.id} data-x={item.x} data-y={item.y} onPointerDown={onSelect?start:undefined} onPointerMove={move} onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null} onLostPointerCapture={()=>drag.current=null} onClick={onSelect?()=>onSelect(item.id):undefined} onKeyDown={onSelect?handleKey:undefined}>
  <title>{item.name}</title>
  {example ? <rect className="furniture-footprint" width={w*scale} height={d*scale} rx={item.id==='coffee'?10:5} {...paint}/>
   : <polygon className="furniture-footprint" points={footprintVertices(item).map(([x,y])=>`${round(x*scale)},${round(y*scale)}`).join(' ')} {...paint}/>}
@@ -51,7 +56,7 @@ function FurnitureItem({item,selected,editable,onSelect,onMove,example,svgRef,ma
  {marker ? <text x={w*scale/2} y={d*scale/2} textAnchor="middle" dominantBaseline="central" fontSize={markerSize} fontWeight="700" fill="#1b3025">{marker}</text> : <text x={w*scale/2} y={d*scale/2+4} textAnchor="middle" className="furniture-label">{label.length>labelLimit?label.slice(0,labelLimit-1)+'…':label}</text>}
  </g>;
 }
-function RoomCanvas({items,room,door,windows,example=false,selected,onSelect=()=>{},onMove=()=>{},editable=true,label}){
+function RoomCanvas({items,room,door,windows,example=false,selected,onSelect,onMove=()=>{},editable=true,label}){
  const svgRef=useRef(null),gridId='room-grid-'+useId().replace(/:/g,''),W=room.width*100,D=room.depth*100;
  return <><svg ref={svgRef} className={'editor-canvas '+(!editable?'readonly':'')} viewBox={`0 0 ${W+80} ${D+90}`} role="group" aria-label={label||(editable?'Editable top-down room plan':'Original top-down room plan')}>
  <defs><pattern id={gridId} width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#e9e8de" strokeWidth=".5"/></pattern></defs>
@@ -207,11 +212,11 @@ function Workspace({example}){
  const requirements = requirementResult?.review === JSON.stringify(review) ? requirementResult.value : null;
  const planDraft={room,items,review};
  const planProblem=review&&!layoutContext&&!preserveExistingLayout?'Build your editable layout before requesting a suggestion.':layoutStale?'Update your editable layout to match the review before requesting a suggestion.':reviewProblem(review)||planningProblem(planDraft);
- return <><Navigation active="App"/><main className="container editor-app">
+ return <><Navigation active="App"/><main id="main-content" tabIndex={-1} className="container editor-app">
  <header className="editor-heading"><div><h1>{example?'Explore the example room':view==='saved'?'Your rooms':projectName||'Plan your room'}</h1>
  <p>{example?'Try moving furniture in this sample living room.':view==='saved'?'Start a room or reopen one you have saved.':'Use your photos, voice brief, and measurements to plan a layout.'}</p></div></header>
  {example?<a className="btn btn-primary" href="login.html">Plan my room</a>:<SessionBar beforeLeave={()=>!hasUnsaved || window.confirm('Sign out and discard unsaved inputs and edits?')}/>}
-  <nav className="workspace-tabs" aria-label="Room planner views"><a href="#editor" className={view==='editor'?'active':''}>Room editor</a><a href="#saved" className={view==='saved'?'active':''}>My saved layouts</a></nav>
+  <nav className="workspace-tabs" aria-label="Room planner views"><a href="#editor" aria-current={view==='editor'?'page':undefined} className={view==='editor'?'active':''}>Room editor</a><a href="#saved" aria-current={view==='saved'?'page':undefined} className={view==='saved'?'active':''}>My saved layouts</a></nav>
 
  {user&&<div hidden={view!=='editor'}>{items.length>0&&<div className="photo-actions my-3"><button className="btn btn-primary" onClick={()=>document.getElementById('room-canvas-section')?.scrollIntoView()}>Go to my floor plan</button><button className="btn btn-outline-primary" onClick={()=>document.getElementById('review-title')?.scrollIntoView()} disabled={!review}>Review room inputs</button></div>}<PhotoImportPanel key={'photos-'+inputEpoch} onSelectionChange={setPhotos} disabled={!!progress||planningBusy||historyBusy}/>
  <VoiceBriefRecorder key={'voice-'+inputEpoch} onChange={setRecording} onActive={setRecordingActive} disabled={!!progress||planningBusy||historyBusy}/>

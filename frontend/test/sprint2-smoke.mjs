@@ -78,7 +78,7 @@ const server = http.createServer(async (req, res) => {
     if(path === '/login.html') {res.writeHead(200, {'Content-Type':'text/html'}); return res.end('<h1>Sign in</h1>');}
     if (path === '/app.html' || path === '/') {
       res.writeHead(200, {'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'"});
-      return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roomwise frontend fixture</title><link rel="stylesheet" href="/assets/bootstrap.min.css"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script defer src="/bundle.js"></script></body></html>');
+      return res.end('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roomwise frontend fixture</title><link rel="stylesheet" href="/assets/bootstrap.min.css"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script defer src="/bundle.js"></script></body></html>');
     }
     if (path === '/bundle.js') {res.writeHead(200, {'Content-Type': 'text/javascript'}); return res.end(buildResult.outputFiles[0].contents);}
     if (path === '/styles.css' || path === '/assets/bootstrap.min.css') {res.writeHead(200, {'Content-Type': 'text/css'}); return res.end(await readFile(join(root, 'frontend/dist', path)));}
@@ -563,6 +563,7 @@ async function run(engine, browserType, options) {
     await savedView();
     await button('Save plan version').click(); await shown('Saved plan version 2.');
     await shown('This layout was edited after the suggestion.');
+    assert.equal(await page.locator('.plan-version-detail svg [tabindex="0"]').count(),0, 'viewing a saved snapshot should not add inactive controls to the tab order');
     await page.emulateMedia({media:'print'});
     assert.ok(await page.locator('.moving-print').isVisible());
     assert.equal(Number(await page.locator('.moving-print [data-item="fixture-desk"]').getAttribute('data-x')), secondPositions[0].x);

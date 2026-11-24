@@ -88,7 +88,7 @@ function Reports() {
 
 function Dashboard() {
   const {user, loading, error} = useSession();
-  return <><Navigation/><main className="container analytics-page">
+  return <><Navigation/><main id="main-content" tabIndex={-1} className="container analytics-page">
     <div className="analytics-heading"><h1>Analytics</h1><a href="app.html">Back to Roomwise</a></div>
     {loading ? <p role="status">Checking your account…</p> : user ? <Reports key={user.uid}/> : <section className="panel analytics-status">
       <p>{error || 'Sign in with an authorized Roomwise account to see reports.'}</p><a className="btn btn-primary" href="login.html">Sign in</a>

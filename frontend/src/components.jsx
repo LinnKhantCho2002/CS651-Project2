@@ -1,5 +1,30 @@
 import React from 'react';
-export function Navigation({active}){return <nav className="navbar navbar-expand-md" aria-label="Main navigation"><div className="container"><a className="navbar-brand" href="index.html"><span className="brand-icon">R</span>Roomwise</a><button className="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation"><span className="navbar-toggler-icon"/></button><div className="collapse navbar-collapse" id="mainNav"><ul className="navbar-nav ms-auto">{[['Home','index.html'],['About','about.html'],['Contact','contact.html'],['App','app.html'],['Login','login.html']].map(([label,url])=><li className="nav-item" key={label}><a className={'nav-link '+(active===label?'active ':'')+(label==='Login'?'login-link':'')} aria-current={active===label?'page':undefined} href={url}>{label}</a></li>)}</ul></div></div></nav>}
+export function Navigation({active}) {
+  const pages = [['Home','index.html'], ['About','about.html'], ['Contact','contact.html'], ['App','app.html'], ['Login','login.html']];
+  function skipNavigation(event) {
+    // The planner uses the URL fragment to switch views. Preserve the open view.
+    event.preventDefault();
+    document.getElementById('main-content')?.focus();
+  }
+  return <>
+    <a className="skip-link" href="#main-content" onClick={skipNavigation}>Skip to content</a>
+    <nav className="navbar navbar-expand-md" aria-label="Main navigation">
+      <div className="container">
+        <a className="navbar-brand" href="index.html"><span className="brand-icon">R</span>Roomwise</a>
+        <button className="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav"
+          aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation"><span className="navbar-toggler-icon"/></button>
+        <div className="collapse navbar-collapse" id="mainNav">
+          <ul className="navbar-nav ms-auto">{pages.map(([label,url])=>
+            <li className="nav-item" key={label}>
+              <a className={'nav-link '+(active===label?'active ':'')+(label==='Login'?'login-link':'')}
+                aria-current={active===label?'page':undefined} href={url}>{label}</a>
+            </li>
+          )}</ul>
+        </div>
+      </div>
+    </nav>
+  </>;
+}
 export function Footer(){return <footer className="footer"><div className="container d-flex justify-content-between flex-wrap gap-2"><span>Roomwise / Small changes. Better living.</span><a href="privacy.html">Privacy and photo access</a><span>Roomwise / Make space for what matters.</span></div></footer>}
 export function PageHeading({eyebrow,title,children}){return <div className="page-intro"><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{children&&<p className="muted mb-0">{children}</p>}</div>}
 export function StatCard({label,value}){return <div className="panel"><div className="stat-label">{label}</div><div className="stat">{value}</div></div>}
