@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {ApiError} from './errors.js';
 import {hasValidExplanationLinks} from '../../shared/explanation-links.js';
-import {validOutline} from '../../shared/layout-geometry.js';
+import {validOutline, validWindows} from '../../shared/layout-geometry.js';
 // Shared bounded DTOs reject unknown fields before persistence or inference.
 const text = (max = 1000) => z.string().max(max);
 export const identifier = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
@@ -20,7 +20,8 @@ export const photoSchema = z.strictObject({furniture: inventorySchema, uncertain
 export const audioSchema = z.strictObject({transcript: text(12000), goals: lines, retain: lines, changes: lines, priorities: lines, measurements: lines});
 const dimension = z.number().min(.2).max(20);
 const distance = z.number().min(0).max(20);
-const geometry = z.strictObject({width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
+const wallWindow = z.strictObject({wall:z.enum(['top','right','bottom','left']), offset:distance, length:z.number().positive().max(20)});
+const geometry = z.strictObject({windows:z.array(wallWindow).max(12).optional(), width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
 const room = z.strictObject({width: dimension, depth: dimension});
 const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance,
   width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]),
@@ -40,7 +41,7 @@ export const projectSchema = z.strictObject({
   if (value.recommendationId && !value.review) ctx.addIssue({code: 'custom', message: 'A suggestion must reference its reviewed analysis'});
   if (value.review) {
     const {geometry, audio, inventory} = value.review, door = geometry.door;
-    if (!geometry.confirmed || !door.confirmed || door.x + door.width > geometry.width + 1e-9 || door.y + door.depth > geometry.depth + 1e-9 || !audio.goals.some(goal => goal.trim()) || inventory.some(item => !item.name.trim())) ctx.addIssue({code: 'custom', message: 'Review and confirm room information before saving'});
+    if (!validWindows(geometry.windows, geometry) || !geometry.confirmed || !door.confirmed || door.x + door.width > geometry.width + 1e-9 || door.y + door.depth > geometry.depth + 1e-9 || !audio.goals.some(goal => goal.trim()) || inventory.some(item => !item.name.trim())) ctx.addIssue({code: 'custom', message: 'Review and confirm room information before saving'});
   }
   for (const items of [value.items, value.review?.inventory || []]) {
     if (new Set(items.map(item => item.id)).size !== items.length) ctx.addIssue({code: 'custom', message: 'Duplicate identifiers'});

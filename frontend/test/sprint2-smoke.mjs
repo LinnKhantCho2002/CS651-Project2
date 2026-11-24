@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {mkdtemp, rm} from 'node:fs/promises';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
@@ -56,6 +59,7 @@ const buildResult = await build({
 });
 const selections = new Map(), projects = new Map(), analyses = new Map();
 const historyDb = database(), historyStore = new ProjectStore(readConfig({}), {db: historyDb});
+let expireNextPicker = false;
 let serial = 0, lastAudio = null, polls = 0, writes = 0;
 const samplePhoto = await readFile(join(root, 'frontend/public/images/sample-room.png'));
 const responseAnalysis = id => ({id, status: 'completed', photo: {
@@ -71,6 +75,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     const uid = req.headers['x-fixture-owner'];
+    if(path === '/login.html') {res.writeHead(200, {'Content-Type':'text/html'}); return res.end('<h1>Sign in</h1>');}
     if (path === '/app.html' || path === '/') {
       res.writeHead(200, {'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'"});
       return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roomwise frontend fixture</title><link rel="stylesheet" href="/assets/bootstrap.min.css"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script defer src="/bundle.js"></script></body></html>');
@@ -83,7 +88,8 @@ const server = http.createServer(async (req, res) => {
     if (path === '/api/photos/connection') return send(res, 200, {connected: true});
     if (path === '/api/photos/sessions' && req.method === 'POST') {
       const id = `selection-${++serial}`; selections.set(id, uid);
-      return send(res, 201, {id, pickerUri: 'https://example.invalid/picker', pollIntervalMs: 40, expiresAt: Date.now() + 60_000});
+      const expiresAt = Date.now() + (expireNextPicker ? -1 : 60_000); expireNextPicker = false;
+      return send(res, 201, {id, pickerUri: 'https://example.invalid/picker', pollIntervalMs: 40, expiresAt});
     }
     const photoPath = path.match(/^\/api\/photos\/sessions\/([^/]+)(.*)$/);
     if (photoPath) {
@@ -218,19 +224,36 @@ async function run(engine, browserType, options) {
       await page.waitForFunction(({element, expected}) => element.value === expected, {element: await locator.elementHandle(), expected});
       assert.equal(await locator.inputValue(), expected);
     };
-    const shown = text => page.getByText(text, {exact: false}).first().waitFor();
+    const shown = text => page.getByText(text, {exact: false}).filter({visible:true}).first().waitFor();
     const mobileFits = async () => {
       try {await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, {timeout: 5000});}
       catch (error) {console.error('Mobile layout bounds:', await page.evaluate(() => ({viewport: innerWidth, width: document.documentElement.scrollWidth, overflowing: [...document.querySelectorAll('main *')].filter(element => element.getBoundingClientRect().right > innerWidth + 1).slice(0, 8).map(element => ({tag: element.tagName, class: element.className, right: element.getBoundingClientRect().right}))}))); throw error;}
     };
     const missingText = async text => assert.equal(await page.getByText(text, {exact: false}).count(), 0, text);
+    await page.goto(url + '/app.html?example=1');
+    await shown('The everyday living room.'); await savedView();
+    assert.equal(await button('Save project').count(),0);
     await page.goto(`${url}/app.html`);
-    await savedView(); await shown('You haven’t saved any projects yet.'); await editorView();
+    await shown('You haven’t saved any projects yet.');
+    assert.equal(await button('Save project').count(),0);
+    await button('Start my first room').click();
+    assert.equal(await page.locator('.sample-source, #room-canvas-section').count(),0);
     const nativeRecording = await page.evaluate(() => !!(globalThis.isSecureContext && navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder));
     await button('Choose room photos').click(); await shown('1 room photo imported');
     assert.equal(selections.size, 1);
     assert.ok(await button('Analyze room').isDisabled());
+    await savedView(); await button('Start my first room').click(); await shown('Replace this draft?');
+    await button('Cancel').click(); await editorView(); await shown('1 room photo imported');
     const audio = page.locator('audio');
+    const memoDir = await mkdtemp(join(tmpdir(), 'roomwise-memo-'));
+    try {
+      const input = join(memoDir, 'brief.m4a');
+      execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=440:duration=2','-c:a','aac',input]);
+      await page.getByLabel('Choose a voice memo').setInputFiles(input);
+      await shown('Your voice brief is ready');
+      assert.ok(await button('Analyze room').isEnabled());
+      await button('Remove recording').click();
+    } finally {await rm(memoDir,{recursive:true,force:true});}
     if (nativeRecording) {
     await button('Record voice brief').click(); await shown('Microphone access was denied');
     await page.evaluate(() => {window.fixtureMicDenied = false;});
@@ -239,6 +262,9 @@ async function run(engine, browserType, options) {
     await button('Stop recording').click(); await shown('Your voice brief is ready');
     await audio.evaluate(async element => {element.muted = true; await element.play(); element.pause();});
     assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
+    expireNextPicker = true;
+    await button('Choose room photos').click(); await shown('Photo selection timed out');
+    assert.ok(await button('Analyze room').isEnabled()); assert.equal(await page.locator('.photo-grid img').count(), 1);
     const firstClip = await audio.getAttribute('src');
     assert.ok(await page.evaluate(async url => (await (await fetch(url)).blob()).size > 0, firstClip));
     await button('Remove recording').click(); assert.ok(await button('Analyze room').isDisabled());
@@ -277,6 +303,7 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Door area Y (m)', {exact: true}).fill('3.2');
     await page.getByLabel('Door area width (m)', {exact: true}).fill('0.8');
     await page.getByLabel('Door area depth (m)', {exact: true}).fill('0.8');
+    await button('Add window').click();
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
     await savedView(); await button('Save project').click(); await shown('Build your editable layout before saving this project.'); await editorView();
@@ -354,17 +381,17 @@ async function run(engine, browserType, options) {
       [[...correctedGoals, 'One more goal'].join('\n'), 'Room goals can have at most 30 lines.'],
       ['x'.repeat(1001), 'Room goals can have at most 1,000 characters per line.'],
     ]) {
-      await goals.fill(input);
+      await editorView(); await goals.fill(input);
       await page.locator('.analysis-review').getByText(message, {exact: true}).waitFor();
       assert.equal(await goals.getAttribute('aria-invalid'), 'true');
       assert.equal(await goals.evaluate(field => document.getElementById(field.getAttribute('aria-describedby'))?.textContent), message);
-      await button('Save project').click();
+      await savedView(); await button('Save project').click();
       await page.getByRole('alert').getByText(message, {exact: true}).waitFor();
       assert.equal(saveRequests, 0, 'invalid voice edits must not send a project save request');
     }
-    await goals.fill(correctedGoals.join('\n'));
+    await editorView(); await goals.fill(correctedGoals.join('\n'));
     assert.equal(await goals.getAttribute('aria-invalid'), null);
-    await button('Save project').click(); await shown('Saved Fixture living room.');
+    await savedView(); await button('Save project').click(); await shown('Saved Fixture living room.');
     assert.equal(saveRequests, 1);
     assert.equal(projects.size, 1);
     const first = [...projects.values()][0].project;
@@ -375,15 +402,16 @@ async function run(engine, browserType, options) {
     await shown('Room requirements');
     await shown('review.audio.goals[0]');
 
+    assert.equal(first.review.geometry.windows[0].wall,'top');
     assert.equal(first.items.length, 2); assert.equal(first.layout.source, 'photo-estimate');
     assert.equal(first.layout.startingItems[0].x, 3.9);
     assert.deepEqual(first.layout.door, {x: 5.2, y: 3.2, width: .8, depth: .8});
-    const [previousSelection] = selections.keys();
+    await editorView(); const [previousSelection] = selections.keys();
     await button('Choose room photos').click(); await shown('1 room photo imported');
     assert.equal(selections.size, 1); assert.ok(!selections.has(previousSelection));
     await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
     await editorView();
-    await page.getByRole('link', {name: 'Save / view layouts', exact: true}).click();
+    await page.getByRole('link', {name: 'Save room', exact: true}).click();
     assert.equal(await page.getByRole('link', {name: 'My saved layouts', exact: true}).count(), 1);
     assert.equal(await page.getByRole('link', {name: 'Plan history', exact: true}).count(), 0);
     assert.equal(await page.getByText('SAVED IN THIS TAB', {exact: true}).count(), 0);
@@ -402,10 +430,9 @@ async function run(engine, browserType, options) {
     assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
     await page.evaluate(() => {window.fixtureMicDenied = false;});
     if (nativeRecording) {await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000});}
-    await button('Sign out').click(); await shown('signed out');
-    assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
+    await button('Sign out').click(); await page.waitForURL('**/login.html');
     await missingText('Check what Roomwise picked up.'); assert.equal(await audio.count(), 0);
-    await page.evaluate(() => window.switchFixtureAccount('beta')); await savedView(); await shown('You haven’t saved any projects yet.');
+    await page.evaluate(() => sessionStorage.setItem('isolated-account','beta')); await page.goto(url+'/app.html#saved'); await savedView(); await shown('You haven’t saved any projects yet.');
     assert.equal(await button('Open Renamed room').count(), 0);
     await page.evaluate(() => window.switchFixtureAccount('alpha')); await savedView(); await button('Delete Renamed room').click();
     await button('Cancel').click(); assert.equal(projects.size, 1);
@@ -472,6 +499,7 @@ async function run(engine, browserType, options) {
     assert.equal(await page.getByRole('group', {name: 'Suggested top-down room plan', exact: true}).count(), 1);
     assert.equal(await page.locator('.recommendation-panel .placement-reasons').getByText('From your reviewed requirements', {exact: true}).count(), 2);
     await page.locator('.recommendation-panel .placement-reasons').getByText('Suggested position: X 1.00 m', {exact: false}).waitFor();
+    await page.locator('.recommendation-comparison').screenshot({path: join(output, engine+'-desktop-comparison.png')});
     await page.setViewportSize({width: 390, height: 844});
     await mobileFits();
     await page.locator('.recommendation-panel').screenshot({path: join(output, `${engine}-suggestion-fixture.png`)});
@@ -534,6 +562,13 @@ async function run(engine, browserType, options) {
     await savedView();
     await button('Save plan version').click(); await shown('Saved plan version 2.');
     await shown('This layout was edited after the suggestion.');
+    await page.emulateMedia({media:'print'});
+    assert.ok(await page.locator('.moving-print').isVisible());
+    assert.equal(Number(await page.locator('.moving-print [data-item="fixture-desk"]').getAttribute('data-x')), secondPositions[0].x);
+    assert.ok((await page.locator('.moving-print').innerText()).includes('X '+secondPositions[0].x.toFixed(2)+' m'));
+    assert.ok(await page.locator('.moving-print').innerText().then(text=>text.includes('Version 2')));
+    if(engine==='chrome') await page.pdf({path:join(output,'moving-plan.pdf'),format:'A4',printBackground:true});
+    await page.emulateMedia({media:'screen'});
     await page.getByRole('button', {name: 'View plan version 1', exact: true}).click();
     await page.getByRole('article', {name: 'Saved plan version 1', exact: true}).waitFor();
     const writesBeforeOpen = writes;
@@ -580,13 +615,14 @@ async function run(engine, browserType, options) {
     await savedView(); await button('Open Legacy renamed room').click(); await shown('Editing Legacy renamed room.');
     await savedView(); await button('New project').click(); await shown('Started a new room draft.');
     await page.evaluate(value => window.seedFixtureAnalysis(value), responseAnalysis('fresh-after-legacy'));
-    await savedView(); await page.getByLabel('Project name').fill('Fresh draft');
+    await savedView(); await page.getByLabel('Project name').fill('Fresh draft'); await editorView();
+    await page.getByLabel('Confirmed room width (m)',{exact:true}).fill('6'); await page.getByLabel('Confirmed room depth (m)',{exact:true}).fill('4');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
     const beforeFreshSave = writes;
     await savedView(); await button('Save project').click(); await shown('Build your editable layout before saving this project.'); await editorView();
     assert.equal(writes, beforeFreshSave, 'the legacy exception must clear when starting a new project');
-    const response = await page.goto(`${productionUrl}/app.html`); await shown('The everyday living room.');
+    const response = await page.goto(`${productionUrl}/app.html?example=1`); await shown('The everyday living room.');
     assert.match(response.headers()['content-security-policy'], /media-src 'self' blob:/);
     await button('Try a clearer doorway').click(); await savedView();
     await shown('Sign in to save projects and browse their plan versions.');

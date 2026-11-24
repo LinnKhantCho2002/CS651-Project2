@@ -2,7 +2,7 @@ import {track} from './telemetry.js';
 import {apiRequest} from './auth.jsx';
 import {validPlacement, validRoom, validDoor, layoutSignature} from './room-layout.js';
 import {validateSuggestion, suggestionSignature} from '../../shared/layout-suggestions.js';
-import {validOutline} from '../../shared/layout-geometry.js';
+import {validOutline, validWindows} from '../../shared/layout-geometry.js';
 import {hasValidExplanationLinks, copyExplanationRequirements} from '../../shared/explanation-links.js';
 import {sameOutline} from '../../shared/reviewed-footprints.js';
 
@@ -81,10 +81,10 @@ export function readProject(value) {
     if (!object(value.review)) throw invalid();
     const {analysisId, inventory, audio, geometry} = value.review;
     if (!text(analysisId) || !analysisId || !object(geometry) || !number(geometry.width) || !number(geometry.depth) ||
-        typeof geometry.confirmed !== 'boolean' || !object(geometry.door) ||
+        !validWindows(geometry.windows, geometry) || typeof geometry.confirmed !== 'boolean' || !object(geometry.door) ||
         !['x', 'y', 'width', 'depth'].every(key => number(geometry.door[key])) || typeof geometry.door.confirmed !== 'boolean') throw invalid();
     const {width, depth, confirmed, door} = geometry;
-    review = {analysisId, inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
+    review = {analysisId, inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, ...(geometry.windows ? {windows:geometry.windows.map(({wall,offset,length})=>({wall,offset,length}))} : {}), door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
   }
   let layout;
   if (value.layout != null) {
@@ -147,7 +147,7 @@ export function readSuggestion(value, draft) {
   try {checked = validateSuggestion(draft, items);} catch {throw fail();}
   if (value.changes.some(change => !object(change)) || !hasValidExplanationLinks(value) || new Set(value.changes.map(change => change.itemId)).size !== draft.items.length || value.changes.some(change => !draft.items.some(item => item.id === change.itemId) || !text(change.reason) || change.reason.length > 600)) throw fail();
   const {x, y, width, depth} = draft.review.geometry.door;
-  return {id: value.id, summary: value.summary, items: checked, room: {...draft.room}, door: {x, y, width, depth},
+  return {id: value.id, summary: value.summary, items: checked, room: {...draft.room}, windows: structuredClone(draft.review.geometry.windows || []), door: {x, y, width, depth},
     steps: [...value.steps], tradeoffs: [...value.tradeoffs], unmetGoals: [...value.unmetGoals], goals: [...value.goals], cautions: [...value.cautions],
     ...copyExplanationRequirements(value), changes: value.changes.map(({itemId, reason, requirementIds}) => ({itemId, reason, ...(requirementIds ? {requirementIds: [...requirementIds]} : {})})), sourceSignature: suggestionSignature(draft), beforeItems: draft.items.map(item => ({...item}))};
 }

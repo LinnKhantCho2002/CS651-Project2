@@ -1,11 +1,12 @@
 // Geometry is intentionally independent of React and the model. Photo placement
 // is a provisional footprint in one shared, top-down rectangular room frame.
-import {round, footprint, footprintsOverlap, clampItem, validRoom, validDoor} from '../../shared/layout-geometry.js';
+import {round, footprint, footprintsOverlap, clampItem, validRoom, validDoor, validWindows} from '../../shared/layout-geometry.js';
 import {photoPlacement, reviewedFootprint} from '../../shared/reviewed-footprints.js';
 export {round, footprint, overlaps, clampItem, validPlacement, validRoom, validDoor, checkRoomLayout} from '../../shared/layout-geometry.js';
 const palette = ['#7b9277', '#cfac89', '#b3835c', '#a5af98', '#c5ac8b', '#a9bec0', '#c9acb6'];
 export function layoutProblem(review) {
   if (!review || !validRoom(review.geometry)) return 'Enter room dimensions between 0.2 and 20 meters.';
+  if (!validWindows(review.geometry.windows, review.geometry)) return 'Each window must fit along its selected wall.';
   if (!review.inventory.length) return 'Add at least one furniture item to build your layout.';
   if (review.inventory.length > 100 || new Set(review.inventory.map(item => item.id)).size !== review.inventory.length) return 'Use at most 100 furniture items with distinct identifiers.';
   if (!review.inventory.every(entry => entry.name.trim())) return 'Name or remove each furniture entry before building your layout.';

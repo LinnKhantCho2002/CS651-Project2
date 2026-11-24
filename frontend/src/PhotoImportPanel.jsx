@@ -6,7 +6,8 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
   const {user, photosConfigured} = useSession();
   const [connection, setConnection] = useState(null), [selection, setSelection] = useState(null), [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [phase, setPhase] = useState('idle');
-  const generation = useRef(0), previews = useRef([]), currentSelection = useRef(null);
+  const generation = useRef(0), previews = useRef([]), currentSelection = useRef(null), importedSelection = useRef(null);
+  const release = id => id && apiRequest(`/api/photos/sessions/${encodeURIComponent(id)}`, {method: 'DELETE'}).catch(() => {});
   const clearPreviews = () => {for (const url of previews.current) URL.revokeObjectURL(url); previews.current = []; setPhotos([]); onSelectionChange?.(null);};
   useEffect(() => {
     let disposed = false;
@@ -24,7 +25,7 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
     return () => {
       disposed = true; generation.current++;
       for (const url of previews.current) URL.revokeObjectURL(url); previews.current = [];
-      if (currentSelection.current) apiRequest(`/api/photos/sessions/${encodeURIComponent(currentSelection.current)}`, {method: 'DELETE'}).catch(() => {});
+      release(currentSelection.current); release(importedSelection.current);
     };
   }, [user?.uid]);
   useEffect(() => {
@@ -51,13 +52,15 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
           loaded.push({...item, url: URL.createObjectURL(blob)});
         }
         if (disposed || ticket !== generation.current) {for (const photo of loaded) URL.revokeObjectURL(photo.url); return;}
-        clearPreviews(); previews.current = loaded.map(photo => photo.url); setPhotos(loaded);
+        currentSelection.current = null;
         setMessage(loaded.length ? `${loaded.length} room photo${loaded.length === 1 ? '' : 's'} imported. These previews stay in this page until you leave or sign out.` : 'No still photos were selected. Choose room photos to try again.');
         // Retain the owned selection for analysis. Replacement, disconnect and
         // workspace teardown still delete it; provider expiry is handled by the API.
         if (loaded.length) {
+          release(importedSelection.current); importedSelection.current = selection.id;
+          clearPreviews(); previews.current = loaded.map(photo => photo.url); setPhotos(loaded);
           track('photos_selected');
-          onSelectionChange?.({sessionId: selection.id, items: loaded.map(({id, filename, mimeType}) => ({id, filename, mimeType}))});
+          onSelectionChange?.({sessionId: selection.id, items: loaded.map(({id, filename, mimeType, url}) => ({id, filename, mimeType, url}))});
         } else {
           currentSelection.current = null;
           apiRequest(`/api/photos/sessions/${encodeURIComponent(selection.id)}`, {method: 'DELETE'}).catch(() => {});
@@ -87,7 +90,7 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
   }
   async function choose() {
     setBusy(true); setMessage('');
-    clearPreviews(); const cleanup = cancel({announce: false}), ticket = generation.current;
+    const cleanup = cancel({announce: false}), ticket = generation.current;
     try {
       await cleanup;
       if (ticket !== generation.current) return;
@@ -103,7 +106,7 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
   }
   async function disconnect() {
     setBusy(true);
-    try {await cancel({announce: false}); await apiRequest('/api/photos/connection', {method: 'DELETE'}); clearPreviews(); setConnection({connected: false}); setMessage('Photos disconnected from Roomwise.');}
+    try {await cancel({announce: false}); await release(importedSelection.current); await apiRequest('/api/photos/connection', {method: 'DELETE'}); importedSelection.current = null; clearPreviews(); setConnection({connected: false}); setMessage('Photos disconnected from Roomwise.');}
     catch (error) {reportFailure('photos', error);setMessage(error.message);} finally {setBusy(false);}
   }
   return <section className="panel photo-import" aria-labelledby="photo-import-title"><div className="eyebrow">YOUR ROOM PHOTOS</div><h2 id="photo-import-title">Start with the space you have.</h2><p className="muted">Choose up to 12 still photos from Google Photos. You control which photos are shared with Roomwise.</p><p><strong>Google Photos: </strong>{!user ? 'Sign in first' : !photosConfigured ? 'Needs setup' : !connection ? 'Checking connection…' : connection.connected ? 'Connected' : 'Not connected'}</p><div className="photo-actions">{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={disabled || busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={disabled || busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={() => cancel()}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">The Google Photos OAuth client needs configuration before photos can be imported.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Retrieving selected image bytes…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}</figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">These photos will be used when you choose Analyze room.</p>}</section>;

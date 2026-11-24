@@ -70,3 +70,11 @@ export function checkRoomLayout(items, room, door = null) {
   if (door && !validDoor(door, room)) warnings.push('The doorway area extends beyond the room. Check the room and doorway measurements.');
   return warnings;
 }
+
+// Wall offsets run left-to-right on horizontal walls and top-to-bottom on vertical walls.
+export function validWindows(windows = [], room) {
+  return Array.isArray(windows) && windows.length <= 12 && windows.every(w =>
+    w && ['top','bottom','left','right'].includes(w.wall) && Number.isFinite(w.offset) &&
+    Number.isFinite(w.length) && w.offset >= 0 && w.length > 0 &&
+    w.offset + w.length <= (['top','bottom'].includes(w.wall) ? room.width : room.depth) + 0.000001);
+}

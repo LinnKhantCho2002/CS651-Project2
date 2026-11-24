@@ -3,13 +3,16 @@ import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 
 // The authenticated API is the only source of durable projects. Drafts stay in memory.
-export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
+export function ProjectHistory({hasDraft, getDraft, onOpen, onNew, onSaved, dirty, mediaPending, onNameDirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
   const [projects, setProjects] = useState([]), [currentId, setCurrentId] = useState(null), [name, setName] = useState('');
   const [savedName, setSavedName] = useState(''), [busy, setBusy] = useState('loading'), [error, setError] = useState('');
   const [message, setMessage] = useState(''), [confirm, setConfirm] = useState(null);
   const active = useRef(null);
   useEffect(() => {onBusy?.(!!busy || !!confirm); return () => onBusy?.(false);}, [busy, confirm, onBusy]);
   const unsaved = dirty || name !== savedName;
+
+  useEffect(()=>{onNameDirty(name !== savedName);},[name,savedName,onNameDirty]);
+  const wouldDiscard = unsaved || mediaPending;
 
   async function run(label, action) {
     active.current?.abort();
@@ -67,7 +70,7 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
       setProjects(previous => previous.filter(entry => entry.id !== project.id));
       if (currentId === project.id) {
         // The saved analysis belonged to this project and was deleted with it.
-        setCurrentId(null); setName(''); setSavedName(''); onNew();
+        setCurrentId(null); setName(''); setSavedName(''); onNew('saved');
       }
       setMessage(`Deleted ${project.name}.`);
     });
@@ -84,16 +87,16 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     <div className="eyebrow">YOUR PROJECTS</div><h2 id="projects-title">My saved layouts</h2>
     <p className="muted">Save your current room as a project. Open a saved project to edit it or select its version history.</p>
     <form onSubmit={save} className="project-form">
-      <label className="form-label">Project name<input className="form-control" maxLength={80} required value={name} onChange={event => setName(event.target.value)} disabled={locked} /></label>
-      <button className="btn btn-primary" disabled={locked}>{busy === 'saving' ? 'Saving…' : currentId ? 'Update project' : 'Save project'}</button>
+      {hasDraft&&<><label className="form-label">Project name<input className="form-control" maxLength={80} required value={name} onChange={event => setName(event.target.value)} disabled={locked} /></label>
+      <button className="btn btn-primary" disabled={locked}>{busy === 'saving' ? 'Saving…' : currentId ? 'Update project' : 'Save project'}</button></>}
       {currentId&&canGenerate&&<button className="btn btn-outline-primary" type="button" disabled={locked || unsaved} onClick={generateRequirements}>
         {busy === 'generating' ? 'Generating requirements…' : 'Generate requirements'}
       </button>}
-      <button className="btn btn-outline-primary" type="button" disabled={locked} onClick={() => unsaved ? setConfirm({type: 'new'}) : startNew()}>New project</button>
+      <button className="btn btn-outline-primary" type="button" disabled={locked} onClick={() => wouldDiscard ? setConfirm({type: 'new'}) : startNew()}>{projects.length||hasDraft?'New project':'Start my first room'}</button>
     </form>
     {unsaved && <p className="small muted mt-2 mb-0">There are unsaved changes in this room.</p>}
     {confirm && <div className="review-uncertainty mt-3" role="group" aria-label="Confirm project action">
-      <p>{confirm.type === 'delete' ? `Delete “${confirm.project.name}” and all its saved analyses and plan versions?` : 'Replace this draft? Unsaved changes will be lost.'}</p>
+      <p>{confirm.type === 'delete' ? `Delete “${confirm.project.name}” and all its saved analyses and plan versions?` : 'Replace this draft? Selected photos, recordings and unsaved edits will be discarded.'}</p>
       <div className="photo-actions"><button className="btn btn-outline-primary" onClick={() => setConfirm(null)}>Cancel</button><button className="btn btn-primary" onClick={approve}>{confirm.type === 'delete' ? 'Delete project permanently' : 'Discard changes and continue'}</button></div>
     </div>}
     <div className="project-list-heading"><h3>Saved projects</h3><button className="btn btn-outline-primary btn-sm" onClick={refresh} disabled={locked}>Refresh projects</button></div>
@@ -103,7 +106,7 @@ export function ProjectHistory({getDraft, onOpen, onNew, onSaved, dirty, disable
     {!busy && !error && !projects.length && <p className="muted mb-0">You haven’t saved any projects yet.</p>}
     {projects.length > 0 && <ul className="project-list">{projects.map(project => <li key={project.id}>
       <div><strong>{project.name}</strong>{project.id === currentId && <span className="small muted"> · Open</span>}</div>
-      <div className="photo-actions">{onHistory&&<button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`History for ${project.name}`} onClick={() => unsaved ? setConfirm({type: 'history', project}) : open(project, true)}>History</button>}<button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Open ${project.name}`} onClick={() => unsaved ? setConfirm({type: 'open', project}) : open(project)}>Open</button><button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Delete ${project.name}`} onClick={() => setConfirm({type: 'delete', project})}>Delete</button></div>
+      <div className="photo-actions">{onHistory&&<button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`History for ${project.name}`} onClick={() => wouldDiscard ? setConfirm({type: 'history', project}) : open(project, true)}>History</button>}<button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Open ${project.name}`} onClick={() => wouldDiscard ? setConfirm({type: 'open', project}) : open(project)}>Open</button><button className="btn btn-outline-primary btn-sm" disabled={locked} aria-label={`Delete ${project.name}`} onClick={() => setConfirm({type: 'delete', project})}>Delete</button></div>
     </li>)}</ul>}
   </section>;
 }

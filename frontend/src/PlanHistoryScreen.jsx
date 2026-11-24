@@ -1,3 +1,4 @@
+import {MovingPlan} from './MovingPlan.jsx';
 import {PlacementReasons} from './PlacementReasons.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
@@ -68,7 +69,9 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
       {cursor && <button className="btn btn-outline-primary" disabled={locked} onClick={() => refresh(false)}>Load older versions</button>}
       {detail && <article className="plan-version-detail" aria-label={`Saved plan version ${detail.number}`}>
         <h3>{title(detail)}</h3><p className="small muted">Saved {date(detail.createdAt)}. Viewing this snapshot does not change the editor.</p>
-        {renderLayout(detail.project.items, detail.project.room, detail.project.review?.geometry.door, 'Saved plan version layout')}
+        {renderLayout(detail.project.items, detail.project.room, detail.project.review?.geometry.door, 'Saved plan version layout',detail.project.review?.geometry.windows)}
+        <button type="button" className="btn btn-primary" onClick={()=>window.print()}>Print moving plan</button>
+        <MovingPlan version={detail} renderLayout={renderLayout}/>
         <h4>Layout checks</h4><p>{detail.validation.warningCount ? `${detail.validation.warningCount} checks to review` : 'No footprint overlaps or boundary conflicts recorded.'} {!detail.validation.doorwayChecked && 'Doorway clearance was not confirmed for this snapshot.'}</p>
         {detail.validation.warnings.length > 0 && <ul>{detail.validation.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
         {detail.validation.warningCount > detail.validation.warnings.length && <p className="small muted">Showing the first {detail.validation.warnings.length} warnings.</p>}

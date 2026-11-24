@@ -21,6 +21,7 @@ async function getClient() {
           const response = await fetch('/api/auth/credential', {method: 'POST'}), body = await response.json();
           if (!response.ok) throw new Error(body.error?.message || 'Your sign-in expired. Please try again.');
           await signInWithCredential(auth, GoogleAuthProvider.credential(body.idToken));
+          location.replace('app.html');
         } catch (error) {loginError = error.code ? authMessage(error) : error.message;}
       } else loginError = result === 'canceled' ? 'Sign-in was canceled. You can try again.' : 'Your sign-in could not be completed. Please try again.';
     }
@@ -97,7 +98,7 @@ export function AuthProvider({children, trackWorkspace = true}) {
   }
   return <Session.Provider value={{...state, user: signingOut ? null : state.user, loading: signingOut || state.loading, login, logout}}>{children}</Session.Provider>;
 }
-export function SessionBar() {
+export function SessionBar({beforeLeave}) {
   const session = useSession(), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const [verifiedUser, setVerifiedUser] = useState(null), [verificationError, setVerificationError] = useState('');
   useEffect(() => {
@@ -110,6 +111,6 @@ export function SessionBar() {
     }).catch(error => {if (!disposed) setVerificationError(error.message);});
     return () => {disposed = true;};
   }, [session.user?.uid]);
-  async function leave() {setBusy(true); try {await session.logout();} catch {setMessage('Signed out. The server connection could not be cleared and will expire automatically.');} finally {setBusy(false);}}
+  async function leave() {if (beforeLeave && !beforeLeave()) return; setBusy(true); try {await session.logout();} catch {setMessage('Signed out. The server connection could not be cleared and will expire automatically.');} finally {setBusy(false);}}
   return <section className="panel session-bar" aria-label="Roomwise account" data-verified-uid={verifiedUser?.uid}><div><strong>{session.loading ? 'Checking your account…' : session.user ? session.user.displayName || session.user.email || 'Signed in' : 'Explore the example room'}</strong><p className="small muted mb-0">{session.user ? session.user.email : session.configured ? 'Sign in to import your room photos.' : 'Google sign-in needs setup. The example editor is ready to explore.'}</p>{session.user && <p className="small mb-0" role="status">{verificationError || (verifiedUser ? 'Account verified.' : 'Verifying your account…')}</p>}{(message || session.error) && <p role="status">{message || session.error}</p>}</div>{session.user ? <div className="d-flex gap-2 flex-wrap">{verifiedUser?.analytics && <a className="btn btn-outline-primary" href="analytics.html">Analytics</a>}<button className="btn btn-outline-primary" disabled={busy} onClick={leave}>{busy ? 'Signing out…' : 'Sign out'}</button></div> : <a className="btn btn-outline-primary" href="login.html">Sign in</a>}</section>;
 }

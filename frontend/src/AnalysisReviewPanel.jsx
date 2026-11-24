@@ -1,3 +1,4 @@
+import {RoomOpenings} from './RoomOpenings.jsx';
 import React, {useId} from 'react';
 import {layoutProblem} from './room-layout.js';
 import {photoFootprint, photoPlacement, validMeasurements} from '../../shared/reviewed-footprints.js';
@@ -17,7 +18,7 @@ export function startReview(analysis, room) {
     analysisId: analysis.id,
     inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement}) => ({id, name, observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
     audio: {...analysis.audio},
-    geometry: {width: room.width, depth: room.depth, confirmed: false, door: {x: 0, y: 0, width: Math.min(.9, room.width), depth: Math.min(.9, room.depth), confirmed: false}},
+    geometry: {width: room.width, depth: room.depth, confirmed: false, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: false}},
   };
 }
 
@@ -50,7 +51,9 @@ function GeometryField({label, value, onChange}) {
 export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild, hasLayout = false, layoutStale = false, disabled = false}) {
   const {inventory, audio, geometry} = review;
   const voiceErrorId = useId();
-  const photoNames = new Map(photos?.items?.map(item => [item.id, item.filename]) || []);
+  const sourceIds = new Set((analysis?.photo.furniture || inventory).flatMap(item => item.sourcePhotoIds || []));
+  const sourcePhotos = (photos?.items || []).filter(item => sourceIds.has(item.id));
+  const photoNames = new Map(sourcePhotos.map(item => [item.id, item.filename]));
   const problem = roomReviewProblem(review), buildProblem = layoutProblem(review);
   function editItem(id, patch) {onChange({...review, inventory: inventory.map(item => item.id === id ? {...item, ...patch} : item)});}
   function editVoice(key, value) {onChange({...review, audio: {...audio, [key]: value}});}
@@ -60,6 +63,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
     <div className="eyebrow">REVIEW THE ROOM</div><h2 id="review-title">Check what Roomwise picked up.</h2>
     <p className="muted">Check the detected furniture, correct your voice brief, and enter the room measurements. Then build your editable 2D layout using the estimated placement from your photos.</p>
     {analysis?.photo.uncertainties.length > 0 && <div className="review-uncertainty"><strong>Check these observations</strong><ul className="mb-0">{analysis.photo.uncertainties.map((note, index) => <li key={index}>{note}</li>)}</ul></div>}
+    {sourcePhotos.length > 0 && <div className="photo-grid">{sourcePhotos.map(p=><figure key={p.id}><img src={p.url} alt={p.filename}/><figcaption>{p.filename}</figcaption></figure>)}</div>}
     <div className="review-grid">
       <fieldset><legend>Furniture inventory</legend>
         {!inventory.length && <p className="muted">No furniture has been confirmed. Add anything the analysis missed.</p>}
@@ -111,6 +115,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
     <fieldset className="mt-4"><legend>Confirmed measurements</legend><p className="small muted">Use meters and one top-down view of the room. X starts at the left wall and Y starts at the top wall. Enter the actual room size and doorway clearance area; the starting doorway values are placeholders.</p>
       <div className="review-measurements"><GeometryField label="Confirmed room width (m)" value={geometry.width} onChange={width => editRoom({width})} /><GeometryField label="Confirmed room depth (m)" value={geometry.depth} onChange={depth => editRoom({depth})} /></div>
       <label className="review-check"><input type="checkbox" checked={geometry.confirmed} onChange={event => editRoom({confirmed: event.target.checked})} /> I checked the room dimensions.</label>
+      <RoomOpenings geometry={geometry} onRoom={editRoom} onDoor={editDoor}/>
       <div className="review-measurements">{[['x', 'Door area X (m)'], ['y', 'Door area Y (m)'], ['width', 'Door area width (m)'], ['depth', 'Door area depth (m)']].map(([key, label]) => <GeometryField key={key} label={label} value={geometry.door[key]} onChange={value => editDoor({[key]: value})} />)}</div>
       <label className="review-check"><input type="checkbox" checked={geometry.door.confirmed} onChange={event => editDoor({confirmed: event.target.checked})} /> I checked the doorway clearance.</label>
     </fieldset>

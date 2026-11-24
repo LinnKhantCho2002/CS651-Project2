@@ -7,11 +7,12 @@ const clock = ms => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) %
 
 // Media stays in this component until explicit analysis submission. No transcript SDK
 // or prerecorded fallback replaces the fresh audio bytes required by the assignment.
-export function VoiceBriefRecorder({onChange, disabled = false}) {
+export function VoiceBriefRecorder({onChange, onActive, disabled = false}) {
   const [phase, setPhase] = useState('idle'), [elapsed, setElapsed] = useState(0);
   const [clip, setClip] = useState(null), [message, setMessage] = useState('');
   const active = useRef(null), generation = useRef(0), preview = useRef(null), change = useRef(onChange);
   change.current = onChange;
+  useEffect(()=>{onActive?.(['reading','requesting','recording','finishing'].includes(phase));return ()=>onActive?.(false);},[phase,onActive]);
   const supported = !!(globalThis.isSecureContext && navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder);
 
   function clearPreview() {
@@ -42,7 +43,7 @@ export function VoiceBriefRecorder({onChange, disabled = false}) {
     clearInterval(session.timer); setPhase('finishing'); session.recorder.stop();
   }
   async function start() {
-    discardSession(); clearPreview(); setElapsed(0); setMessage(''); setPhase('requesting');
+    discardSession(); setElapsed(0); setMessage(''); setPhase('requesting');
     const ticket = generation.current;
     let stream;
     try {
@@ -71,7 +72,7 @@ export function VoiceBriefRecorder({onChange, disabled = false}) {
           setPhase('idle'); setMessage('Record at least one second of audio before stopping.'); return;
         }
         const recording = {blob, durationMs: session.durationMs};
-        preview.current = URL.createObjectURL(blob);
+        clearPreview(); preview.current = URL.createObjectURL(blob);
         setClip({...recording, url: preview.current}); setElapsed(session.durationMs); setPhase('ready');
         setMessage('Your voice brief is ready. Listen back before analyzing your room.'); change.current(recording);
         track('voice_recorded');
@@ -92,17 +93,46 @@ export function VoiceBriefRecorder({onChange, disabled = false}) {
       setMessage(errors[error.name] || error.message || 'Recording could not start. Try again.');
     }
   }
-  const busy = ['requesting', 'recording', 'finishing'].includes(phase);
+  async function chooseRecording(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > mediaLimits.maxAudioBytes) {setMessage('Choose a recording under 10 MB.'); return;}
+    const ticket = ++generation.current;
+    const url = URL.createObjectURL(file);
+    const player = new Audio();
+    setPhase('reading'); setMessage('');
+    try {
+      const durationMs = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Audio timed out')), 5000);
+        player.onloadedmetadata = () => {clearTimeout(timer); resolve(Math.round(player.duration * 1000));};
+        player.onerror = () => {clearTimeout(timer); reject(new Error('Unreadable recording'));};
+        player.preload = 'metadata'; player.src = url;
+      });
+      if (ticket !== generation.current) return;
+      if (!Number.isFinite(durationMs) || durationMs < mediaLimits.minDurationMs || durationMs > mediaLimits.maxDurationMs) throw new Error('Invalid duration');
+      clearPreview();
+      preview.current = URL.createObjectURL(file);
+      const recording = {blob:file, durationMs};
+      setClip({...recording,url:preview.current}); setElapsed(durationMs); change.current(recording);
+      setPhase('ready'); setMessage('Your voice brief is ready. Listen back before analyzing your room.');
+    } catch {
+      if (ticket === generation.current) {setPhase('idle'); setMessage('Choose an audio-only M4A (AAC) recording between 1 second and 2 minutes, or record here.');}
+    } finally {player.removeAttribute('src'); player.load(); URL.revokeObjectURL(url);}
+  }
+  const busy = ['reading','requesting', 'recording', 'finishing'].includes(phase);
   return <section className="panel voice-brief" aria-labelledby="voice-title">
     <div className="eyebrow">YOUR VOICE BRIEF</div><h2 id="voice-title">Tell us what you want to change.</h2>
     <p className="muted">Describe how you use the room, furniture to keep, and what would make it work better. Record 1 second to 2 minutes.</p>
     {!supported && <p role="status">Voice recording needs a supported browser and a secure connection. Try Chrome or Safari over HTTPS, or localhost.</p>}
     <div className="photo-actions">
       {!busy && <button className="btn btn-primary" disabled={disabled || !supported} onClick={start}>{clip ? 'Record again' : 'Record voice brief'}</button>}
+      {!busy && <label className="btn btn-outline-primary mb-0">Choose a voice memo<input className="visually-hidden" aria-label="Choose a voice memo" type="file" accept=".m4a,audio/mp4" disabled={disabled} onChange={chooseRecording}/></label>}
+      {phase === 'reading' && <span role="status">Reading your voice memo…</span>}
       {phase === 'recording' && <button className="btn btn-primary" onClick={finish}>Stop recording</button>}
       {phase === 'finishing' && <button className="btn btn-primary" disabled>Finishing recording…</button>}
       {phase === 'requesting' && <span role="status">Waiting for microphone permission…</span>}
-      {(busy || clip) && <button className="btn btn-outline-primary" disabled={disabled || phase === 'finishing'} onClick={() => {discardSession(); clearPreview(); setElapsed(0); setPhase('idle'); setMessage('Recording removed. You can start again.');}}>{busy ? 'Cancel recording' : 'Remove recording'}</button>}
+      {(busy || clip) && <button className="btn btn-outline-primary" disabled={disabled || phase === 'finishing'} onClick={() => {discardSession(); if (!busy) clearPreview(); setElapsed(busy && clip ? clip.durationMs : 0); setPhase(busy && clip ? 'ready' : 'idle'); setMessage(busy ? 'Recording canceled.' : 'Recording removed. You can start again.');}}>{busy ? 'Cancel recording' : 'Remove recording'}</button>}
       <span className={'recording-clock' + (phase === 'recording' ? ' is-recording' : '')} aria-label={`Recording duration ${clock(elapsed)}`}>{clock(elapsed)} / 2:00</span>
     </div>
     {clip && <audio className="voice-playback" controls src={clip.url} aria-label="Play your recorded voice brief" />}

@@ -6,6 +6,7 @@ import {suggestionSignature} from '../../shared/layout-suggestions.js';
 
 export function RecommendationPanel({draft, projectId, problem, disabled, getDraft, renderLayout, onBusy, onApply, onUndo, canUndo}) {
   const [plan, setPlan] = useState(null), [pending, setPending] = useState(false), [error, setError] = useState(''), [applied, setApplied] = useState(false);
+  const [compareSide,setCompareSide]=useState('after'), [selected,setSelected]=useState(null);
   const active = useRef(null), signature = suggestionSignature(draft);
   const stale = !!plan && !applied && plan.sourceSignature !== signature;
   useEffect(() => {active.current?.abort(); active.current = null; setPending(false); onBusy(false);}, [signature]);
@@ -37,14 +38,19 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
     {plan && <div className="recommendation-result">
       <h3>{plan.summary}</h3>
       {applied ? <p role="status">Suggestion applied. You can keep editing, undo it, or use Save project to keep it in your account.</p> : stale && <p role="status" className="review-uncertainty">Your room or goals changed. Generate a new suggestion before applying it.</p>}
-      <div className="recommendation-comparison">
-        <section><h4>Before this suggestion</h4>{renderLayout(plan.beforeItems, plan.room, plan.door, 'Layout before suggestion')}</section>
-        <section><h4>Suggested layout</h4>{renderLayout(plan.items, plan.room, plan.door, 'Suggested top-down room plan')}</section>
+            {!applied && <div className="photo-actions"><button className="btn btn-primary" disabled={disabled || pending || stale} onClick={() => {if (onApply(plan)) setApplied(true);}}>Apply suggested layout</button><button className="btn btn-outline-primary" disabled={pending} onClick={() => {setPlan(null); setError('');}}>Keep current layout</button></div>}
+      {applied&&<a className="btn btn-primary" href="#saved">Save this arrangement</a>}
+      <div className="mobile-compare" aria-label="Compare layouts">{['before','after'].map(side=><button key={side} className="btn btn-outline-primary" aria-pressed={compareSide===side} onClick={()=>setCompareSide(side)}>{side==='before'?'Current room':'Proposed room'}</button>)}</div>
+      <div className="recommendation-comparison" data-side={compareSide}>
+        <section><h4>Before this suggestion</h4>{renderLayout(plan.beforeItems, plan.room, plan.door, 'Layout before suggestion',plan.windows,selected,setSelected)}</section>
+        <section><h4>Suggested layout</h4>{renderLayout(plan.items, plan.room, plan.door, 'Suggested top-down room plan',plan.windows,selected,setSelected)}</section>
       </div>
+      <label>Inspect furniture<select className="form-select" value={selected||''} onChange={e=>setSelected(e.target.value)}><option value="">Choose an item</option>{plan.items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+      {selected&&<p>{plan.changes.find(c=>c.itemId===selected)?.reason}</p>}
       {!!plan.goals.length && <><h4>Goals considered</h4><ul>{plan.goals.map((goal, i) => <li key={i}>{goal}</li>)}</ul></>}
       <h4>Why these placements</h4><PlacementReasons plan={plan}/>
       {[['steps', 'Moving steps'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Goals still to resolve'], ['cautions', 'Check in your room']].map(([key, label]) => plan[key].length > 0 && <section key={key}><h4>{label}</h4><ul>{plan[key].map((line, i) => <li key={i}>{line}</li>)}</ul></section>)}
-      {!applied && <div className="photo-actions"><button className="btn btn-primary" disabled={disabled || pending || stale} onClick={() => {if (onApply(plan)) setApplied(true);}}>Apply suggested layout</button><button className="btn btn-outline-primary" disabled={pending} onClick={() => {setPlan(null); setError('');}}>Keep current layout</button></div>}
+
     </div>}
     <p className="app-note mt-3 mb-0">Suggestions keep each item’s footprint. Roomwise checks footprint overlaps, room bounds and doorway clearance. Verify measurements and walking space in your room.</p>
   </section>;
