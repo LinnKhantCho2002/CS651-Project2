@@ -85,15 +85,22 @@ test('unlinked, incomplete or blank explanation output is rejected without chang
   }
 });
 
-test('invalid geometry stops ADK before the explanation call and never mutates the original arrangement', async () => {
+test('recoverable overlaps are fitted before explanation and impossible geometry preserves the original draft', async () => {
   const calls = [], draft = planningDraft(), before = structuredClone(draft);
   const planner = new LayoutPlanner(config(), {model: {generate: async kind => {
     calls.push(kind); const result = structuredClone(stages[kind]);
     if (kind === 'room_layout') result.placements[1] = {...result.placements[1], x: 1, y: 1};
     return result;
   }}});
-  await assert.rejects(planner.suggest(draft), {code: 'PLAN_CONFLICT'});
-  assert.deepEqual(calls, ['room_requirements', 'room_layout']); assert.deepEqual(draft, before);
+  const fitted = await planner.suggest(draft);
+  assert.deepEqual(validateSuggestion(draft, fitted.items), fitted.items);
+  assert.deepEqual(calls, ['room_requirements', 'room_layout', 'room_explanation']);
+  assert.deepEqual(draft, before);
+  const blocked = structuredClone(draft);
+  Object.assign(blocked.review.geometry.door, {x:0,y:0,...blocked.room});
+  calls.length = 0;
+  await assert.rejects(planner.suggest(blocked), {code: 'PLAN_CONFLICT'});
+  assert.deepEqual(calls, ['room_requirements', 'room_layout']);
   for (const placements of [[], [...stages.room_layout.placements, stages.room_layout.placements[0]],
     stages.room_layout.placements.map(item => ({...item, id: 'invented'})),
     stages.room_layout.placements.map(item => ({...item, x: 0, y: 0})),

@@ -6,7 +6,8 @@ import {identifier, requirementAssessmentSchema, reviewedRequirementsSchema, val
 import {reviewedRequirements} from './requirements.js';
 import {explanationSchema, linkedExplanation} from './explanations.js';
 export {explanationSchema};
-import {planningProblem, validateSuggestion} from '../../../shared/layout-suggestions.js';
+import {fitSuggestedLayout} from './fit-suggested-layout.js';
+import {planningProblem} from '../../../shared/layout-suggestions.js';
 
 // ADK debug/error output can include prompts. Application logs remain bounded
 // categories through the existing GeminiService and request telemetry instead.
@@ -71,7 +72,7 @@ export class LayoutPlanner {
       const assessed = requirements.assessment ? requirements : await this.assess(context, {...input, requirements}, requirements, options);
       const candidate = candidateSchema.parse((await context.runNode(layout, {...input, requirements: assessed})).output);
       let items;
-      try {items = validateSuggestion(draft, candidate.placements);} catch (error) {throw new ApiError(422, 'PLAN_CONFLICT', error.message);}
+      try {items = fitSuggestedLayout(draft, candidate.placements);} catch (error) {throw new ApiError(422, 'PLAN_CONFLICT', error.message);}
       const reviewed = reviewedRequirements(draft.review);
       const sources = [...reviewed.constraints, ...reviewed.mustHaves, ...reviewed.preferences];
       const response = explanationSchema.parse((await context.runNode(explanation, {...input, requirements: sources, checkedCandidate: {placements: items}})).output);

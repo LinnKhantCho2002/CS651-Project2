@@ -26,15 +26,18 @@ export function planningProblem(draft) {
 }
 // Only positions and right-angle orientation may come from the planner.
 // Identity, physical sizes, names, colors, room and doorway are immutable.
-export function validateSuggestion(draft, placements) {
+export function proposedItems(draft, placements) {
   const problem = planningProblem(draft); if (problem) throw new Error(problem);
   if (!Array.isArray(placements) || placements.length !== draft.items.length ||
       new Set(placements.map(item => item.id)).size !== placements.length) throw new Error('The suggestion must retain every furniture item exactly once.');
-  const items = draft.items.map(item => {
+  return draft.items.map(item => {
     const placement = placements.find(other => other.id === item.id);
     if (!placement || !['x', 'y'].every(key => Number.isFinite(placement[key]) && placement[key] >= 0 && placement[key] <= 20) || ![0, 90].includes(placement.angle)) throw new Error('The suggestion contains invalid furniture positions.');
     return {...item, x: round(placement.x), y: round(placement.y), angle: placement.angle};
   });
+}
+export function validateSuggestion(draft, placements) {
+  const items = proposedItems(draft, placements);
   const warnings = checkRoomLayout(items, draft.room, draft.review.geometry.door);
   if (warnings.length) throw new Error('The suggestion has overlaps, boundary conflicts or blocked doorway clearance. Keep your current layout and try again.');
   return items;
