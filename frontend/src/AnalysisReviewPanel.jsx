@@ -69,10 +69,10 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
         {!inventory.length && <p className="muted">No furniture has been confirmed. Add anything the analysis missed.</p>}
         {inventory.map((item, index) => {
           const photo = photoFootprint(item, geometry);
-          const raw = item.dimensions || {width: photo?.width, depth: photo?.depth, confirmed: false};
+          const raw = item.dimensions || (item.customFootprint && {...item.customFootprint,confirmed:false}) || {width: photo?.width, depth: photo?.depth, confirmed: false};
           const diameter = item.diameter ?? (validMeasurements(raw) ? Math.min(raw.width, raw.depth) : undefined);
           const dimensions = item.shape === 'round' ? {width:diameter, depth:diameter, confirmed:raw.confirmed} : raw;
-          const footprintStatus = item.shape === 'round' ? 'Round footprint. Adjust the shape or diameter in the editor.' : dimensions.confirmed
+          const footprintStatus = item.customFootprint ? 'Your edited outline is used for this piece.' : item.shape === 'round' ? 'Round footprint. Adjust the shape or diameter in the editor.' : dimensions.confirmed
             ? photo?.outline ? 'Photo outline scaled to your confirmed measurements.' : 'Rectangular footprint from your confirmed measurements.'
             : item.dimensions ? 'Confirm the edited width and depth to use them.'
               : photo ? photo.outline ? 'Footprint outline and size estimated from the photo.' : 'Rectangular footprint estimated from the photo.'

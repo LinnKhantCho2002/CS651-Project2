@@ -240,3 +240,20 @@ test('clearance checks use a circular edge for other furniture and the doorway',
   assert.equal(checkRoomLayout([table,{...table,x:2}],room).length,0);
   assert.equal(checkRoomLayout([table,{...table,x:1.9}],room).length,1);
 });
+
+test('two tables can have different outlines across build, read and planning', () => {
+  const crescent = [{x:0,y:.2},{x:.4,y:0},{x:1,y:.2},{x:1,y:.8},{x:.6,y:.52},{x:.2,y:1},{x:0,y:.8}];
+  const first = entry({name:'Table',id:'first',shape:'round'});
+  const second = entry({name:'Table',id:'second',customFootprint:{width:1.4,depth:.85,outline:crescent}});
+  const source = review([first,second]);
+  const draft = readProject({id:'p',name:'Tables',review:source,...buildRoomLayout(source)});
+  assert.equal(draft.items[0].shape,'round');
+  assert.deepEqual(draft.items[1].outline,crescent);
+  assert.deepEqual(draft.review.inventory[1].customFootprint,second.customFootprint);
+  assert.equal(planningProblem(draft),'');
+  const planned = validateSuggestion(draft,[{id:'first',x:0,y:0,angle:0},{id:'second',x:3,y:1,angle:90}]);
+  assert.deepEqual(planned[1].outline,crescent);
+  const invalid = structuredClone(draft);
+  invalid.review.inventory[1].customFootprint.outline = [{x:0,y:0},{x:1,y:1},{x:0,y:1},{x:1,y:0}];
+  assert.throws(()=>readProject(invalid));
+});

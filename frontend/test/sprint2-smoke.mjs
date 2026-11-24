@@ -559,6 +559,20 @@ async function run(engine, browserType, options) {
     await page.locator('.plan-version-detail .placement-reasons').getByText('Suggested position: X 1.00 m', {exact: false}).waitFor();
     await page.getByRole('link', {name: 'Room editor', exact: true}).click();
     await button('Move right').click();
+    await button('Edit outline').click();
+    await button('Trace new outline').click();
+    assert.equal(await button('Apply outline').isDisabled(),true);
+    const board = page.locator('.outline-board');
+    await board.scrollIntoViewIfNeeded();
+    const trace = [[0,0],[1,0],[1,.45],[.55,.45],[.55,1],[0,1]];
+    for (const [x,y] of trace) {
+      const point = await board.locator('rect').boundingBox();
+      await page.mouse.click(point.x+x*point.width,point.y+y*point.height);
+    }
+    await button('Apply outline').click();
+    const editedPolygon = page.locator('#room-canvas-section [data-item="fixture-desk"] polygon');
+    const tracedPoints = await editedPolygon.getAttribute('points');
+    assert.equal(tracedPoints.split(' ').length,trace.length);
     const secondPositions = await canvasPositions();
     await savedView();
     await button('Save plan version').click(); await shown('Saved plan version 2.');
@@ -566,6 +580,9 @@ async function run(engine, browserType, options) {
     assert.equal(await page.locator('.plan-version-detail svg [tabindex="0"]').count(),0, 'viewing a saved snapshot should not add inactive controls to the tab order');
     await page.emulateMedia({media:'print'});
     assert.ok(await page.locator('.moving-print').isVisible());
+    for (const root of ['.moving-print','.plan-version-detail']) {
+      assert.equal(await page.locator(root+' [data-item="fixture-desk"] polygon').getAttribute('points'),tracedPoints);
+    }
     assert.equal(Number(await page.locator('.moving-print [data-item="fixture-desk"]').getAttribute('data-x')), secondPositions[0].x);
     assert.ok((await page.locator('.moving-print').innerText()).includes('X '+secondPositions[0].x.toFixed(2)+' m'));
     assert.ok(await page.locator('.moving-print').innerText().then(text=>text.includes('Version 2')));

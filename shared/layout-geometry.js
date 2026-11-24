@@ -13,8 +13,10 @@ function segmentsIntersect(a, b, c, d) {
     cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0;
 }
 
+export const MAX_OUTLINE_POINTS = 32;
+
 export function validOutline(points) {
-  if (!Array.isArray(points) || points.length < 3 || points.length > 12 ||
+  if (!Array.isArray(points) || points.length < 3 || points.length > MAX_OUTLINE_POINTS ||
       points.some(point => !point || !['x', 'y'].every(axis => Number.isFinite(point[axis]) && point[axis] >= 0 && point[axis] <= 1)) ||
       new Set(points.map(({x, y}) => `${x},${y}`)).size !== points.length ||
       !['x', 'y'].every(axis => points.some(point => point[axis] === 0) && points.some(point => point[axis] === 1))) return false;

@@ -1,21 +1,23 @@
 import {z} from 'zod';
 import {ApiError} from './errors.js';
 import {hasValidExplanationLinks} from '../../shared/explanation-links.js';
-import {validOutline, validItemShape, validWindows} from '../../shared/layout-geometry.js';
+import {MAX_OUTLINE_POINTS, validOutline, validItemShape, validWindows} from '../../shared/layout-geometry.js';
 // Shared bounded DTOs reject unknown fields before persistence or inference.
 const text = (max = 1000) => z.string().max(max);
 export const identifier = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const sourceId = z.string().min(1).max(512);
 const lines = z.array(text()).max(30);
 const unit = z.number().min(0).max(1);
-const outline = z.array(z.strictObject({x: unit, y: unit})).min(3).max(12);
+const outline = z.array(z.strictObject({x: unit, y: unit})).min(3).max(MAX_OUTLINE_POINTS);
 const placement = z.strictObject({x: unit, y: unit, width: z.number().positive().max(1), depth: z.number().positive().max(1), angle: z.union([z.literal(0), z.literal(90)]), outline: outline.nullable().optional()})
   .refine(value => value.x + value.width <= 1.000001 && value.y + value.depth <= 1.000001);
 const shape = z.enum(['round', 'rectangle']);
 const observedItem = z.strictObject({id: identifier, name: text(120), shape: shape.optional(), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
 // Model observations and user measurements have distinct validation boundaries.
 export const inventorySchema = z.array(observedItem).max(100);
-const reviewedInventory = z.array(observedItem.extend({diameter: z.number().positive().max(20).optional(), dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
+const reviewedInventory = z.array(observedItem.extend({
+  customFootprint: z.strictObject({outline: outline.refine(validOutline), width:z.number().positive().max(20), depth:z.number().positive().max(20)}).optional(),
+  diameter: z.number().positive().max(20).optional(), dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
   .refine(item => item.placement?.outline === undefined || validOutline(item.placement.outline))).max(100);
 export const photoSchema = z.strictObject({furniture: inventorySchema, uncertainties: lines});
 export const audioSchema = z.strictObject({transcript: text(12000), goals: lines, retain: lines, changes: lines, priorities: lines, measurements: lines});

@@ -32,7 +32,7 @@ export function shapedFootprint(size, shape, diameter) {
 
 export function reviewedFootprint(entry, room) {
   if (!entry) return null;
-  const photo = photoFootprint(entry, room);
+  const photo = entry.customFootprint || photoFootprint(entry, room);
   const measured = entry.dimensions;
   if (!measured) return shapedFootprint(photo, entry.shape, entry.diameter);
   if (!measured.confirmed || !validMeasurements(measured)) return null;

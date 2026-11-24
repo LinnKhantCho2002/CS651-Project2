@@ -116,3 +116,11 @@ main, footer {overflow-wrap:anywhere;}
 }
 .btn:focus-visible {outline:3px solid #244f3e;outline-offset:3px;}
 .editor-canvas.readonly .furniture[role="img"] {cursor:default;}
+
+.outline-editor {margin:.6rem 0 1rem;padding:1rem;border:1px solid var(--line);border-radius:.65rem;background:#f7f8f3;}
+.outline-editor h3 {font-size:1.1rem;}
+.outline-editor p,.outline-preview {font-size:.88rem;line-height:1.45;}
+.outline-board {display:block;width:100%;height:13rem;touch-action:none;user-select:none;}
+.outline-board circle {cursor:grab;}
+.outline-preview {display:flex;gap:.5rem;align-items:center;margin:.6rem 0;}
+.outline-preview svg {width:4rem;height:3rem;}

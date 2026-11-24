@@ -1,3 +1,4 @@
+import {OutlineEditor} from './OutlineEditor.jsx';
 import {WindowMarks} from './RoomOpenings.jsx';
 import {reportFailure, track} from './telemetry.js';
 import {RecommendationPanel} from './RecommendationPanel.jsx';
@@ -77,15 +78,19 @@ function RoomCanvas({items,room,door,windows,example=false,selected,onSelect,onM
  </svg>{label && <ol className="plan-legend">{items.map(i=><li key={i.id}>{i.name}</li>)}</ol>}
  {windows?.length>0 && <p className="small muted">Blue wall segments mark windows. The dashed area marks the doorway clearance.</p>}</>;
 }
-function MeasurementPanel({item,room,onUpdate,onRoom,onCalibrate,sofaWidth,editable,photoLayout=false,onShape,photoOutline,shapeDisabled}){
+function MeasurementPanel({item,room,onUpdate,onRoom,onCalibrate,sofaWidth,editable,photoLayout=false,onShape,photoOutline,customOutline,shapeDisabled}){
+ const [drawing,setDrawing]=useState(false);
  return <aside className="panel measurement-panel"><div className="eyebrow">SELECTED FURNITURE</div><h2>{item.name}</h2><p className="small muted">{editable?'Drag it in the plan, use arrow keys, or adjust it here.':'Switch to Your layout to make changes.'}</p>
- {photoLayout && <label className="form-label w-100">Footprint shape
-   <select className="form-select" value={item.shape || (photoOutline ? 'photo' : 'rectangle')} disabled={!editable || shapeDisabled}
+ {photoLayout && <><label className="form-label w-100">Footprint shape
+   <select className="form-select" value={customOutline ? 'custom' : item.shape || (photoOutline ? 'photo' : 'bounds')} disabled={!editable || shapeDisabled}
      onChange={event=>onShape(event.target.value)}>
-     {photoOutline && <option value="photo">Photo outline</option>}
+     {customOutline && <option value="custom">Your outline</option>}
+     {photoOutline ? <option value="photo">Photo outline</option> : !item.shape && !customOutline && <option value="bounds">Estimated bounds</option>}
      <option value="rectangle">Rectangle</option><option value="round">Round</option>
    </select>
- </label>}
+ </label>
+ {drawing && editable && !shapeDisabled ? <OutlineEditor item={item} onCancel={()=>setDrawing(false)} onApply={outline=>{onShape('custom',undefined,outline);setDrawing(false);}}/>
+   : <button type="button" className="btn btn-outline-primary mb-3" disabled={!editable || shapeDisabled} onClick={()=>setDrawing(true)}>Edit outline</button>}</>}
  {item.shape === 'round' ? <NumericField label="Diameter (m)" value={item.width} min={.01} max={20} disabled={!editable || shapeDisabled} onChange={diameter=>onShape('round',diameter)}/>
  : <div className="dimension-grid"><NumericField label="Width (m)" value={item.width} min={.01} max={20} disabled={!editable} onChange={width=>onUpdate({width})}/><NumericField label="Depth (m)" value={item.depth} min={.01} max={20} disabled={!editable} onChange={depth=>onUpdate({depth})}/></div>}<p className="position-readout">Position: X {item.x.toFixed(2)} m · Y {item.y.toFixed(2)} m</p><div className="nudge-controls" aria-label="Move selected furniture"><button aria-label="Move left" disabled={!editable} onClick={()=>onUpdate({x:item.x-.1})}>←</button><button aria-label="Move up" disabled={!editable} onClick={()=>onUpdate({y:item.y-.1})}>↑</button><button aria-label="Move down" disabled={!editable} onClick={()=>onUpdate({y:item.y+.1})}>↓</button><button aria-label="Move right" disabled={!editable} onClick={()=>onUpdate({x:item.x+.1})}>→</button></div><button className="btn btn-outline-primary w-100 mt-3" disabled={!editable} onClick={()=>onUpdate({angle:(item.angle+90)%180})}>Rotate 90°</button>
  <hr/><div className="eyebrow">{photoLayout?'ROOM MEASUREMENTS':'CONFIRM THE SCALE'}</div><p className="small muted mt-2">{photoLayout?'Check furniture sizes against your measurements. Room size changes update the review. Reconfirm those dimensions before rebuilding the starting estimate.':'Start with estimated dimensions. Enter a sofa measurement you know to set the scale.'}</p>{sofaWidth!=null&&<NumericField label="Known sofa width (m)" value={sofaWidth} min={1.2} max={3} disabled={!editable} onChange={onCalibrate}/>}<div className="dimension-grid mt-3"><NumericField label="Room width (m)" value={room.width} min={.2} max={20} disabled={!editable} onChange={width=>onRoom({width})}/><NumericField label="Room depth (m)" value={room.depth} min={.2} max={20} disabled={!editable} onChange={depth=>onRoom({depth})}/></div><p className="small muted mt-2 mb-0">Confirm actual sizes and clearances before moving furniture.</p></aside>;
@@ -121,15 +126,26 @@ function Workspace({example}){
  useEffect(()=>{const change=()=>setView(['#history','#saved'].includes(location.hash)?'saved':'editor');window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
  useEffect(()=>()=>analysisRequest.current?.abort(),[]);
  const editable=mode==='edit',shown=editable?items:original,shownRoom=editable?room:originalRoom,item=shown.find(i=>i.id===selected)||shown[0],warnings=checkRoomLayout(shown,shownRoom,layoutContext?.door||review?.geometry.door||(example?exampleDoor(shownRoom):null)),changed=items.filter((i,n)=>JSON.stringify(i)!==JSON.stringify(original[n])).length;
- function update(id,patch){setItems(old=>old.map(i=>i.id===id?clamp({...i,...patch},room):i));setNotice('');markDirty()}
+ function update(id,patch) {
+   if (sourceEntry?.customFootprint && item.id===id && !layoutStale && ('width' in patch || 'depth' in patch)) {
+     correctShape('custom',undefined,item.outline,{width:item.width,depth:item.depth,...patch});
+     return;
+   }
+   setItems(old=>old.map(i=>i.id===id?clamp({...i,...patch},room):i));
+   setNotice('');markDirty();
+ }
  const sourceEntry = review?.inventory.find(entry=>entry.id===item?.id);
- function correctShape(choice, diameter) {
+ function correctShape(choice, diameter, outline, size=item) {
    if (!item || layoutStale) return;
-   const shape = choice === 'photo' ? undefined : choice;
-   const {shape: previousShape, diameter: previousDiameter, ...source} = sourceEntry || {};
-   const nextEntry = {...source, ...(shape ? {shape} : {}),
+   const shape = ['round','rectangle'].includes(choice) ? choice : undefined;
+   const {shape: previousShape, diameter: previousDiameter, customFootprint: previousFootprint, ...source} = sourceEntry || {};
+   const customFootprint = outline ? {outline,width:size.width,depth:size.depth} : undefined;
+   const nextEntry = {...source, ...(customFootprint ? {customFootprint} : {}), ...(shape ? {shape} : {}),
      ...(shape === 'round' ? {diameter: diameter ?? Math.min(item.width,item.depth)} : {})};
-   const geometry = reviewedFootprint(nextEntry, room) || shapedFootprint(item,shape,nextEntry.diameter);
+   if (customFootprint && nextEntry.dimensions && (nextEntry.dimensions.width!==size.width || nextEntry.dimensions.depth!==size.depth)) {
+     delete nextEntry.dimensions;
+   }
+   const geometry = reviewedFootprint(nextEntry, room) || customFootprint || shapedFootprint(item,shape,nextEntry.diameter);
    const replace = list => list.map(current => {
      if (current.id !== item.id) return current;
      const {outline, shape: oldShape, ...rest} = current;
@@ -266,7 +282,7 @@ function Workspace({example}){
  </div>
  {view==='editor'&&items.length>0&&<>
  {layoutContext?<section className="panel your-room-source"><div className="eyebrow">01 / YOUR ROOM FROM PHOTOS</div><h2>Your room, ready to rearrange.</h2><div className="source-tags"><span>{items.length} furniture items</span><span>{room.width.toFixed(2)} × {room.depth.toFixed(2)} m</span><span>{layoutContext.photoPlacementCount} photo-estimated positions</span></div><p>{layoutContext.estimatedSizeCount} furniture sizes were unconfirmed when this view was built. Check the starting layout before moving things around.</p><p className="app-note mb-0">The plan uses photo outlines when available and rectangular bounds for other footprints. Walls and doorway clearance use your entered geometry.</p>{layoutStale&&<p className="review-uncertainty mt-3 mb-0" role="status">Your review has changed. Use Update editable layout above to apply those changes; your current canvas edits are kept until you rebuild.</p>}</section>:example?<section className="sample-source"><img src="images/sample-room.png" alt="Sample living room with a green sofa, cream armchair, wooden coffee table, desk, and shelf"/><div><div className="eyebrow">01 / START WITH A ROOM</div><h2>The everyday living room.</h2><p>Keep the sofa, desk, and favorite chair. Make the space easier to move through.</p><div className="source-tags"><span>7 furniture pieces</span><span>Door & window stay fixed</span><span>Approximate scale</span></div><p className="source-disclosure">An illustrative room photo and matching floor plan to help you explore the possibilities.</p></div></section>:null}
- <div className="editor-workspace"><section className="panel canvas-panel" id="room-canvas-section"><div className="canvas-toolbar"><div><div className="eyebrow">02 / REARRANGE WHAT YOU OWN</div><h2>{editable?'Your layout':layoutContext?'Starting estimate':'Original layout'}</h2></div><div className="comparison-switch"><button aria-pressed={!editable} onClick={()=>setMode('original')}>{layoutContext?'Starting estimate':'Original'}</button><button aria-pressed={editable} onClick={()=>setMode('edit')}>Your layout</button></div></div><RoomCanvas items={shown} room={shownRoom} door={layoutContext?.door||review?.geometry.door} example={example} windows={review?.geometry.windows} selected={selected} onSelect={setSelected} onMove={update} editable={editable}/><p className="diagram-caption">Drag furniture to move it · tap to select · arrow keys move 10 cm · dimensions are approximate</p><div className="furniture-picker" aria-label="Choose furniture">{shown.map(i=><button key={i.id} aria-pressed={selected===i.id} onClick={()=>setSelected(i.id)}>{i.name}</button>)}</div><div className="layout-check" role="status"><strong>{warnings.length?`${warnings.length} layout check${warnings.length===1?'':'s'} to review`:'No furniture overlaps or door-area conflicts detected'}</strong>{warnings.length?<ul>{warnings.map(w=><li key={w}>{w}</li>)}</ul>:<p>These checks use the footprints shown here. Check walking space and fit in the real room.</p>}</div></section><MeasurementPanel onShape={correctShape} shapeDisabled={layoutStale} photoOutline={!!sourceEntry?.placement?.outline || !!item.outline} item={item} room={shownRoom} editable={editable} photoLayout={!example} sofaWidth={example?shown.find(i=>i.id==='sofa')?.width:null} onUpdate={patch=>update(selected,patch)} onRoom={resize} onCalibrate={calibrate}/></div>
+ <div className="editor-workspace"><section className="panel canvas-panel" id="room-canvas-section"><div className="canvas-toolbar"><div><div className="eyebrow">02 / REARRANGE WHAT YOU OWN</div><h2>{editable?'Your layout':layoutContext?'Starting estimate':'Original layout'}</h2></div><div className="comparison-switch"><button aria-pressed={!editable} onClick={()=>setMode('original')}>{layoutContext?'Starting estimate':'Original'}</button><button aria-pressed={editable} onClick={()=>setMode('edit')}>Your layout</button></div></div><RoomCanvas items={shown} room={shownRoom} door={layoutContext?.door||review?.geometry.door} example={example} windows={review?.geometry.windows} selected={selected} onSelect={setSelected} onMove={update} editable={editable}/><p className="diagram-caption">Drag furniture to move it · tap to select · arrow keys move 10 cm · dimensions are approximate</p><div className="furniture-picker" aria-label="Choose furniture">{shown.map(i=><button key={i.id} aria-pressed={selected===i.id} onClick={()=>setSelected(i.id)}>{i.name}</button>)}</div><div className="layout-check" role="status"><strong>{warnings.length?`${warnings.length} layout check${warnings.length===1?'':'s'} to review`:'No furniture overlaps or door-area conflicts detected'}</strong>{warnings.length?<ul>{warnings.map(w=><li key={w}>{w}</li>)}</ul>:<p>These checks use the footprints shown here. Check walking space and fit in the real room.</p>}</div></section><MeasurementPanel key={`${currentProjectId || 'draft'}:${review?.analysisId || 'none'}:${item.id}`} customOutline={!!sourceEntry?.customFootprint || (!!item.outline && !sourceEntry?.placement?.outline)} onShape={correctShape} shapeDisabled={layoutStale} photoOutline={!!sourceEntry?.placement?.outline} item={item} room={shownRoom} editable={editable} photoLayout={!example} sofaWidth={example?shown.find(i=>i.id==='sofa')?.width:null} onUpdate={patch=>update(selected,patch)} onRoom={resize} onCalibrate={calibrate}/></div>
  {user&&<RecommendationPanel draft={planDraft} projectId={currentProjectId} problem={planProblem} disabled={!!progress||historyBusy} getDraft={getDraft} onBusy={setPlanningBusy} onApply={applySuggestion} onUndo={undoSuggestion} canUndo={!!suggestionUndo} renderLayout={(list,planRoom,door,label,windows,selection,onSelect)=><RoomCanvas items={list} room={planRoom} door={door} windows={windows} selected={selection} onSelect={onSelect} editable={false} label={label}/>}/>}
  <section className="editor-actions"><div><div className="eyebrow">03 / KEEP THE PLAN THAT WORKS</div><p>{changed} furniture piece{changed===1?'':'s'} changed · existing furniture retained</p></div><div className="action-buttons">{example&&<button className="btn btn-outline-primary" disabled={!items.some(i=>i.id==='side')} onClick={suggest}>Try a clearer doorway</button>}<button className="btn btn-light" onClick={reset}>Reset layout</button><a className="btn btn-primary" href="#saved">{user?'Save room':'My rooms'}</a></div></section><p className="editor-notice" role="status">{notice}</p>
  </>}
