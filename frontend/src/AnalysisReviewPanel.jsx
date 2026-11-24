@@ -75,7 +75,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           const footprintStatus = item.customFootprint ? 'Your edited outline is used for this piece.' : item.shape === 'round' ? 'Round footprint. Adjust the shape or diameter in the editor.' : dimensions.confirmed
             ? photo?.outline ? 'Photo outline scaled to your confirmed measurements.' : 'Rectangular footprint from your confirmed measurements.'
             : item.dimensions ? 'Confirm the edited width and depth to use them.'
-              : photo ? photo.outline ? 'Footprint outline and size estimated from the photo.' : 'Rectangular footprint estimated from the photo.'
+              : photo ? photo.outline ? 'Footprint outline and size estimated from the photo.' : item.shape === 'rectangle' ? 'Rectangular footprint estimated from the photo.' : 'Only the outer bounds are estimated. Trace the perimeter in the editor.'
                 : 'Enter and confirm the width and depth to place this item.';
           return <div className="review-item" key={item.id}>
           <label className="form-label w-100">Furniture {index + 1}<input className="form-control" maxLength={100} value={item.name} onChange={event => editItem(item.id, {name: event.target.value})} /></label>

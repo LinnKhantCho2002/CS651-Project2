@@ -140,3 +140,16 @@ test('the configurable per-account cap does not consume attempts when it rejects
   await store.reservePlan('bob');
   assert.equal([...db.rows.values()][0].count, 5);
 });
+
+test('an individual traced contour takes precedence over its furniture name and a conflicting primitive', async () => {
+  const observed = structuredClone(photo.furniture[0]);
+  observed.name = 'Round dining table';
+  observed.shape = 'rectangle';
+  const service = new GeminiService(readConfig({GEMINI_ENABLED:'true'}));
+  service.generate = async () => ({furniture:[observed,{...observed,id:'other',shape:'round'}],uncertainties:[]});
+  const result = await service.photo([{id:'p1',bytes:Buffer.from('photo'),mimeType:'image/jpeg'}]);
+  for (const item of result.furniture) {
+    assert.equal(item.shape,undefined);
+    assert.deepEqual(item.placement.outline,observed.placement.outline);
+  }
+});
