@@ -34,8 +34,9 @@ export function fitSuggestedLayout(draft, placements) {
   // Check identity and size before adjusting anything. Fit larger pieces first
   // and return the original inventory order for comparison and saved versions.
   const proposed = proposedItems(draft, placements);
-  const occupied = [draft.review.geometry.door];
-  const byArea = proposed.slice().sort((a,b) => b.width*b.depth - a.width*a.depth);
+  const fixedIds = new Set(draft.review.inventory.filter(entry => entry.fixed).map(entry => entry.id));
+  const occupied = [draft.review.geometry.door, ...draft.items.filter(item => fixedIds.has(item.id))];
+  const byArea = proposed.filter(item => !fixedIds.has(item.id)).sort((a,b) => b.width*b.depth - a.width*a.depth);
   for (const item of byArea) occupied.push(nearestFit(item, draft.room, occupied));
   return validateSuggestion(draft, occupied.slice(1));
 }

@@ -1,3 +1,4 @@
+import {anchorProblem, atAnchor} from './starting-position.js';
 import {floorPlanItem} from './furniture-appearance.js';
 import {checkRoomLayout, validRoom, validDoor, round} from './layout-geometry.js';
 import {reviewedFootprint, sameOutline} from './reviewed-footprints.js';
@@ -23,6 +24,14 @@ export function planningProblem(draft) {
     return !source || source.shape !== item.shape || source.width !== item.width || source.depth !== item.depth || !sameOutline(source.outline, item.outline);
   });
   if (remaining) return `Review the photo footprint or confirm the width and depth of ${remaining.name}, then update the editable layout before requesting a suggestion.`;
+  const fixed = items.filter(item => inventory.get(item.id)?.fixed);
+  for (const item of fixed) {
+    const entry = inventory.get(item.id);
+    if (anchorProblem(entry, room) || !atAnchor(item, entry.anchor)) return `Update the fixed starting position of ${item.name}.`;
+  }
+  const conflicts = checkRoomLayout(fixed, room, review.geometry.door);
+  if (conflicts.length) return `Review fixed furniture before planning. ${conflicts[0]}`;
+  if (fixed.length === items.length) return 'All furniture is fixed. Release a piece to explore another layout.';
   return '';
 }
 // Only positions and right-angle orientation may come from the planner.
@@ -39,6 +48,9 @@ export function proposedItems(draft, placements) {
 }
 export function validateSuggestion(draft, placements) {
   const items = proposedItems(draft, placements);
+  for (const entry of draft.review.inventory.filter(entry => entry.fixed)) {
+    if (!atAnchor(items.find(item => item.id === entry.id), entry.anchor)) throw new Error(`The suggestion moved fixed furniture: ${entry.name}.`);
+  }
   const warnings = checkRoomLayout(items, draft.room, draft.review.geometry.door);
   if (warnings.length) throw new Error('The suggestion has overlaps, boundary conflicts or blocked doorway clearance. Keep your current layout and try again.');
   return items;

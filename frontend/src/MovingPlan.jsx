@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 
 // Every printed value comes from the selected immutable version, including edits
 // made after a suggestion. Old manual projects may have no starting snapshot.
+import {SavedPositions} from './StartingPosition.jsx';
 export function MovingPlan({version, renderLayout}) {
   const {project,validation} = version;
   const from = project.layout?.startingItems;
@@ -32,6 +33,7 @@ export function MovingPlan({version, renderLayout}) {
     <header><p>ROOMWISE · MOVING PLAN</p><h1>{project.name}</h1><p>Version {version.number}{version.label !== `Version ${version.number}` && ` · ${version.label}`} · {new Date(version.createdAt).toLocaleDateString()}</p></header>
     <p>Room {project.room.width} × {project.room.depth} m. Positions are measured from the top-left corner of this drawing.</p>
     {renderLayout(project.items,project.room,geometry?.door,'Printed room layout',geometry?.windows)}
+    <SavedPositions inventory={project.review?.inventory}/>
     <h2>Before moving furniture</h2><p>Check the actual sizes and walking space. {validation.doorwayChecked?'Keep the marked doorway clear.':'Measure the doorway clearance.'}</p>
     {validation.warnings.map(w=><p key={w}>{w}</p>)}
     {project.review?.inventory.filter(i=>!i.dimensions?.confirmed).map(i=><div key={i.id}>Measure {i.name} to confirm its footprint.</div>)}

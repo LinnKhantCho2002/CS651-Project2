@@ -3,6 +3,7 @@
 import {round, footprint, footprintsOverlap, clampItem, validRoom, validDoor, validWindows} from '../../shared/layout-geometry.js';
 import {photoPlacement, reviewedFootprint} from '../../shared/reviewed-footprints.js';
 export {round, footprint, overlaps, clampItem, validPlacement, validRoom, validDoor, checkRoomLayout} from '../../shared/layout-geometry.js';
+import {anchorProblem} from '../../shared/starting-position.js';
 const palette = ['#7b9277', '#cfac89', '#b3835c', '#a5af98', '#c5ac8b', '#a9bec0', '#c9acb6'];
 export function layoutProblem(review) {
   if (!review || !validRoom(review.geometry)) return 'Enter room dimensions between 0.2 and 20 meters.';
@@ -14,22 +15,29 @@ export function layoutProblem(review) {
   if (!validDoor(review.geometry.door, review.geometry)) return 'The confirmed doorway area must fit inside the room.';
   const unresolved = review.inventory.find(entry => !reviewedFootprint(entry, review.geometry));
   if (unresolved) return `Enter and confirm the width and depth of ${unresolved.name} before building the layout.`;
+  for (const entry of review.inventory) {
+    const problem = anchorProblem(entry, review.geometry);
+    if (problem) return `${entry.name}: ${problem}`;
+  }
   return '';
 }
 export function layoutSignature(review) {
   if (!review) return '';
-  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter, customFootprint}) => ({id, name, placement, dimensions, shape, diameter, customFootprint}))});
+  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed}) => ({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed}))});
 }
 export function buildRoomLayout(review) {
   const problem = layoutProblem(review); if (problem) throw new Error(problem);
   const {width, depth, door} = review.geometry, room = {width, depth}, items = [];
-  // Place photo estimates first so measured items can use the remaining space.
-  const ordered = [...review.inventory].sort((a, b) => Number(Boolean(photoPlacement(b))) - Number(Boolean(photoPlacement(a))));
+  const priority = entry => entry.anchor ? 2 : Number(Boolean(photoPlacement(entry)));
+  const ordered = [...review.inventory].sort((a, b) => priority(b) - priority(a));
   for (const entry of ordered) {
     const index = review.inventory.indexOf(entry), p = photoPlacement(entry);
     let item = {id: entry.id, name: entry.name.trim(), x: p ? p.x * width : 0, y: p ? p.y * depth : 0,
       ...structuredClone(reviewedFootprint(entry, room)), angle: p?.angle || 0, color: palette[index % palette.length]};
-    if (!p) {
+    if (entry.anchor) {
+      const {x, y, angle} = entry.anchor;
+      item = {...item, x, y, angle};
+    } else if (!p) {
       const box = footprint(item); let found = false;
       for (let row = 0; row <= 20 && !found; row++) for (let col = 0; col <= 20 && !found; col++) {
         const candidate = {...item, x: round(col * Math.max(0, width - box.width) / 20), y: round(row * Math.max(0, depth - box.depth) / 20)};
@@ -44,6 +52,6 @@ export function buildRoomLayout(review) {
     door: {x: door.x, y: door.y, width: door.width, depth: door.depth},
     startingRoom: {...room}, startingItems: structuredClone(items),
     reviewSignature: layoutSignature(review),
-    photoPlacementCount: review.inventory.filter(photoPlacement).length,
+    photoPlacementCount: review.inventory.filter(entry => !entry.anchor && photoPlacement(entry)).length,
     estimatedSizeCount: review.inventory.filter(entry => !entry.dimensions?.confirmed).length}};
 }

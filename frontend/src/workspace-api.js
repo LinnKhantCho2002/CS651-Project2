@@ -20,6 +20,7 @@ const invalid = () => new Error('The server returned incomplete room information
 const voiceKeys = ['goals', 'retain', 'changes', 'priorities', 'measurements'];
 
 // Copy only documented fields; unknown response properties never go back in a save.
+import {validAnchor} from '../../shared/starting-position.js';
 function readInventory(items) {
   if (!Array.isArray(items) || items.length > 100) throw invalid();
   const ids = new Set();
@@ -28,13 +29,14 @@ function readInventory(items) {
         !text(item.observation) || !strings(item.sourcePhotoIds) || !text(item.uncertainty)) throw invalid();
     ids.add(item.id);
     const {id, name, observation, sourcePhotoIds, uncertainty, placement, dimensions} = item;
+    if ((item.anchor !== undefined && !validAnchor(item.anchor)) || (item.fixed !== undefined && (item.fixed !== true || !item.anchor))) throw invalid();
     const custom = item.customFootprint;
     if (custom !== undefined && (!object(custom) || !validOutline(custom.outline) ||
         ![custom.width,custom.depth].every(n=>number(n) && n>0 && n<=20))) throw invalid();
     if (!knownShape(item.shape) || (item.diameter !== undefined && !(number(item.diameter) && item.diameter > 0 && item.diameter <= 20))) throw invalid();
     if (placement != null && !validPlacement(placement)) throw invalid();
     if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
-    return {id, name, observation, ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
+    return {id, name, observation, ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
       placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle,
         ...(placement.outline ? {outline: placement.outline.map(({x, y}) => ({x, y}))} : {})} : null,
       ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};
@@ -60,10 +62,16 @@ function readRequirements(value) {
 }
 
 // Validate response boundaries before displaying or loading a server-supplied layout.
+function readPhotoViews(value) {
+  if (value === undefined) return {};
+  if (!Array.isArray(value) || value.length > 12 || value.some(view => !view || !text(view.id) || !view.id || !['top','right','bottom','left'].includes(view.wall))
+      || new Set(value.map(view => view.id)).size !== value.length) throw invalid();
+  return {photoViews:value.map(({id,wall})=>({id,wall}))};
+}
 export function readAnalysis(value) {
   if (!object(value) || !text(value.id) || !value.id || value.status !== 'completed' ||
       !object(value.photo) || !strings(value.photo.uncertainties)) throw invalid();
-  return {id: value.id, status: 'completed', photo: {furniture: readInventory(value.photo.furniture), uncertainties: value.photo.uncertainties}, audio: readVoice(value.audio)};
+  return {id: value.id, status: 'completed', ...readPhotoViews(value.photoViews), photo: {furniture: readInventory(value.photo.furniture), uncertainties: value.photo.uncertainties}, audio: readVoice(value.audio)};
 }
 
 function readLayoutItems(items) {
@@ -93,7 +101,7 @@ export function readProject(value) {
         !validWindows(geometry.windows, geometry) || typeof geometry.confirmed !== 'boolean' || !object(geometry.door) ||
         !['x', 'y', 'width', 'depth'].every(key => number(geometry.door[key])) || typeof geometry.door.confirmed !== 'boolean') throw invalid();
     const {width, depth, confirmed, door} = geometry;
-    review = {analysisId, inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, ...(geometry.windows ? {windows:geometry.windows.map(({wall,offset,length})=>({wall,offset,length}))} : {}), door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
+    review = {analysisId, ...readPhotoViews(value.review.photoViews), inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, ...(geometry.windows ? {windows:geometry.windows.map(({wall,offset,length})=>({wall,offset,length}))} : {}), door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
   }
   let layout;
   if (value.layout != null) {
@@ -225,7 +233,8 @@ export function createWorkspaceApi(request = apiRequest) {
       const timer = setTimeout(() => {timedOut = true; abort();}, 120_000);
       try {
         const form = new FormData();
-        form.append('metadata', JSON.stringify({photoSelection: {sessionId: photos.sessionId, itemIds: photos.items.map(item => item.id)}, audio: {durationMs: recording.durationMs}}));
+        const views = photos.items.filter(item => item.wall).map(({id, wall}) => ({id,wall}));
+        form.append('metadata', JSON.stringify({photoSelection: {sessionId: photos.sessionId, itemIds: photos.items.map(item => item.id), ...(views.length ? {views} : {})}, audio: {durationMs: recording.durationMs}}));
         form.append('audio', recording.blob, recording.blob.type.startsWith('audio/mp4') ? 'voice-brief.m4a' : 'voice-brief.webm');
         let body = await call('/api/analyses', {method: 'POST', body: form, signal: controller.signal});
         const id = body?.analysis?.id;

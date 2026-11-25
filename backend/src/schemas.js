@@ -1,3 +1,4 @@
+import {anchorProblem, atAnchor} from '../../shared/starting-position.js';
 import {z} from 'zod';
 import {furnitureStyles} from '../../shared/furniture-appearance.js';
 import {ApiError} from './errors.js';
@@ -7,6 +8,8 @@ import {MAX_OUTLINE_POINTS, validOutline, validItemShape, validWindows} from '..
 const text = (max = 1000) => z.string().max(max);
 export const identifier = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const sourceId = z.string().min(1).max(512);
+const photoViews = z.array(z.strictObject({id:sourceId, wall:z.enum(['top','right','bottom','left'])})).max(12)
+  .refine(views => new Set(views.map(view => view.id)).size === views.length);
 const lines = z.array(text()).max(30);
 const unit = z.number().min(0).max(1);
 const outline = z.array(z.strictObject({x: unit, y: unit})).min(3).max(MAX_OUTLINE_POINTS);
@@ -17,6 +20,8 @@ const observedItem = z.strictObject({id: identifier, name: text(120), shape: sha
 // Model observations and user measurements have distinct validation boundaries.
 export const inventorySchema = z.array(observedItem).max(100);
 const reviewedInventory = z.array(observedItem.extend({
+  anchor: z.strictObject({x:z.number().min(0).max(20), y:z.number().min(0).max(20), angle:z.union([z.literal(0),z.literal(90)]), source:z.enum(['measured','placed'])}).optional(),
+  fixed: z.literal(true).optional(),
   customFootprint: z.strictObject({outline: outline.refine(validOutline), width:z.number().positive().max(20), depth:z.number().positive().max(20)}).optional(),
   diameter: z.number().positive().max(20).optional(), dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
   .refine(item => item.placement?.outline === undefined || validOutline(item.placement.outline))).max(100);
@@ -39,13 +44,19 @@ const layout = z.strictObject({source: z.literal('photo-estimate'), analysisId: 
 });
 export const projectSchema = z.strictObject({
   name: z.string().trim().min(1).max(80), room, items: layoutItems,
-  review: z.strictObject({analysisId: identifier, inventory: reviewedInventory, audio: audioSchema, geometry}).nullable(),
+  review: z.strictObject({analysisId: identifier, inventory: reviewedInventory, photoViews:photoViews.optional(), audio: audioSchema, geometry}).nullable(),
   layout: layout.optional(),
   recommendationId: identifier.optional(),
 }).superRefine((value, ctx) => {
   if (value.recommendationId && !value.review) ctx.addIssue({code: 'custom', message: 'A suggestion must reference its reviewed analysis'});
   if (value.review) {
     const {geometry, audio, inventory} = value.review, door = geometry.door;
+    for (const entry of inventory.filter(entry => entry.anchor || entry.fixed)) {
+      const item = value.items.find(item => item.id === entry.id);
+      const start = value.layout?.startingItems.find(item => item.id === entry.id);
+      if (anchorProblem(entry, geometry) || !atAnchor(start, entry.anchor) || (entry.fixed && !atAnchor(item, entry.anchor)))
+        ctx.addIssue({code:'custom', message:'Starting positions and fixed fixtures must match the reviewed room'});
+    }
     if (!validWindows(geometry.windows, geometry) || !geometry.confirmed || !door.confirmed || door.x + door.width > geometry.width + 1e-9 || door.y + door.depth > geometry.depth + 1e-9 || !audio.goals.some(goal => goal.trim()) || inventory.some(item => !item.name.trim())) ctx.addIssue({code: 'custom', message: 'Review and confirm room information before saving'});
   }
   for (const items of [value.items, value.review?.inventory || []]) {
@@ -80,7 +91,10 @@ export const recommendationSchema = z.strictObject({id: identifier, room, items:
   steps: lines, tradeoffs: lines, unmetGoals: z.array(text(1200)).max(30), cautions: lines,
   model: text(120), createdAt: z.iso.datetime()}).refine(hasValidExplanationLinks);
 export const planVersionSaveSchema = z.strictObject({requestId: identifier, label: z.string().trim().max(80).default(''), project: projectSchema});
-export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512), itemIds: z.array(sourceId).min(1).max(12)}), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)})}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length);
+export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512), itemIds: z.array(sourceId).min(1).max(12), views:photoViews.optional()}), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)})}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length).refine(({photoSelection}) => {
+  const views = photoSelection.views || [];
+  return views.every(view => photoSelection.itemIds.includes(view.id));
+});
 export function validate(schema, value) {
   const result = schema.safeParse(value);
   if (!result.success) throw new ApiError(400, 'INVALID_INPUT', 'The room information is invalid or exceeds its limits. Check the fields and try again.');

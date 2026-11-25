@@ -61,6 +61,10 @@ test('Gemini boundary uses media bytes and rejects blocked, malformed and invent
   const service = new GeminiService(config, {client: {models: {generateContent: async request => {captured = request; return result;}}}});
   const image = {id: 'p1', bytes: Buffer.from('image-bytes'), mimeType: 'image/jpeg'};
   await service.photo([image]); assert.equal(captured.contents[0].parts.at(-1).inlineData.data, image.bytes.toString('base64'));
+  await service.photo([image,{...image,id:'p2',wall:'left'}]);
+  const parts = captured.contents[0].parts;
+  assert.equal(parts.filter(part => part.inlineData).length,2);
+  assert.match(parts.at(-2).text,/p2 .*facing the left wall/);
   for (const invalid of [{...result, text: '{}'}, {...result, candidates: [{finishReason: 'SAFETY'}]}, {...result, text: JSON.stringify({...photo, furniture: [{...photo.furniture[0], sourcePhotoIds: ['someone-else']}]})}]) {
     result = invalid; await assert.rejects(service.photo([image]), error => error.status === 502);
   }
@@ -154,4 +158,15 @@ test('frontend caught failures are deduplicated, categorized, bounded and detach
     assert.equal(JSON.stringify(reports).includes('private'), false);
     dispose(); reportFailure('photos', new Error('later')); assert.equal(reports.length, 5);
   } finally {globalThis.window = previous;}
+});
+
+test('camera headings are optional, unique, and belong to a selected photo', async () => {
+  const {metadataSchema} = await import('../src/schemas.js');
+  const selection = {sessionId:'s',itemIds:['a','b']};
+  const accepts = views => metadataSchema.safeParse({audio:{durationMs:1600},photoSelection:{...selection,views}}).success;
+  assert.ok(accepts(undefined));
+  assert.ok(accepts([{id:'b',wall:'left'}]));
+  assert.equal(accepts([{id:'z',wall:'left'}]),false);
+  assert.equal(accepts([{id:'a',wall:'top'},{id:'a',wall:'right'}]),false);
+  assert.equal(accepts([{id:'a',wall:'unknown'}]),false);
 });

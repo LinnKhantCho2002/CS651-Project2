@@ -34,7 +34,8 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
         if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(image.mimeType)) throw new ApiError(415, 'MODEL_IMAGE_TYPE', 'Select JPEG, PNG, WebP, HEIC or HEIF room photos for analysis.');
         total += image.bytes.length;
         if (image.bytes.length > 7 * 1024 * 1024 || total > 24 * 1024 * 1024) throw new ApiError(413, 'MODEL_IMAGE_LIMIT', 'Select fewer or smaller room photos (7 MB each, 24 MB total).');
-        images.push({id, ...image});
+        const view = metadata.photoSelection.views?.find(view => view.id === id);
+        images.push({id, ...image, ...(view ? {wall:view.wall} : {})});
       }
       if (controller.signal.aborted) throw new ApiError(504, 'ANALYSIS_TIMEOUT', 'The request was canceled. Try again.');
       await store.reserveAnalysis(req.user.uid);
@@ -44,7 +45,7 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
         return {photo, voice};
       });
       if (!voice.transcript.trim()) throw new ApiError(422, 'NO_SPEECH', 'No clear speech was heard. Record your room goals again.');
-      const analysis = {id: randomUUID(), status: 'completed', photo, audio: voice, model: config.model.name, createdAt: new Date().toISOString()};
+      const analysis = {id: randomUUID(), status: 'completed', photo, ...(metadata.photoSelection.views?.length ? {photoViews:metadata.photoSelection.views} : {}), audio: voice, model: config.model.name, createdAt: new Date().toISOString()};
       await store.saveAnalysis(req.user.uid, analysis);
       await telemetry.event('analysis_completed', telemetry.context(req), {photo_count: images.length});
       res.status(201).json({analysis});

@@ -1,3 +1,4 @@
+import {StartingPosition} from './StartingPosition.jsx';
 import {RoomOpenings} from './RoomOpenings.jsx';
 import React, {useId} from 'react';
 import {layoutProblem} from './room-layout.js';
@@ -15,7 +16,7 @@ function voiceFieldProblem(label, lines) {
 // Keep the original provider result separate from user corrections for provenance.
 export function startReview(analysis, room) {
   return {
-    analysisId: analysis.id,
+    analysisId: analysis.id, ...(analysis.photoViews ? {photoViews:analysis.photoViews} : {}),
     inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement, shape}) => ({id, name, ...(shape ? {shape} : {}), observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
     audio: {...analysis.audio},
     geometry: {width: room.width, depth: room.depth, confirmed: false, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: false}},
@@ -53,6 +54,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
   const voiceErrorId = useId();
   const sourceIds = new Set((analysis?.photo.furniture || inventory).flatMap(item => item.sourcePhotoIds || []));
   const sourcePhotos = (photos?.items || []).filter(item => sourceIds.has(item.id));
+  const wallByPhoto = new Map(review.photoViews?.map(({id,wall})=>[id,wall]));
   const photoNames = new Map(sourcePhotos.map(item => [item.id, item.filename]));
   const problem = roomReviewProblem(review), buildProblem = layoutProblem(review);
   function editItem(id, patch) {onChange({...review, inventory: inventory.map(item => item.id === id ? {...item, ...patch} : item)});}
@@ -81,7 +83,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           <label className="form-label w-100">Furniture {index + 1}<input className="form-control" maxLength={100} value={item.name} onChange={event => editItem(item.id, {name: event.target.value})} /></label>
           <label className="form-label w-100">Placement or size notes<textarea className="form-control" rows={2} maxLength={1000} value={item.observation || ''} onChange={event => editItem(item.id, {observation: event.target.value})} /></label>
           {item.uncertainty && <p className="small muted mb-1">Check: {item.uncertainty}</p>}
-          {item.sourcePhotoIds?.length > 0 && <p className="small muted mb-2">Sources: {item.sourcePhotoIds.map(id => photoNames.get(id) || 'Selected photo').join(', ')}</p>}
+          {item.sourcePhotoIds?.length > 0 && <p className="small muted mb-2">Sources: {item.sourcePhotoIds.map(id => [photoNames.get(id) || 'Selected photo', wallByPhoto.has(id) && `facing ${wallByPhoto.get(id)} wall`].filter(Boolean).join(' · ')).join(', ')}</p>}
           {item.shape === 'round' ? <GeometryField label={`Furniture ${index + 1} diameter (m)`} value={diameter}
             onChange={d=>editItem(item.id,{diameter:undefined, dimensions:{width:d,depth:d,confirmed:false}})} />
           : <div className="dimension-grid review-furniture-size">
@@ -90,6 +92,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           </div>}
           <label className="review-check small"><input type="checkbox" checked={!!dimensions.confirmed} disabled={!validMeasurements(dimensions)} onChange={event => editItem(item.id, {dimensions: {...dimensions, confirmed: event.target.checked}})} /> I measured this furniture.</label>
           <p className="small muted">{footprintStatus}</p>
+          <StartingPosition key={JSON.stringify([review.analysisId,item.anchor,item.fixed])} entry={item} room={geometry} disabled={disabled} onApply={patch=>editItem(item.id,patch)}/>
           {photo && item.dimensions && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined, diameter:undefined})}>Use photo footprint</button>}
           <button className="btn btn-outline-primary btn-sm" aria-label={`Remove furniture ${index + 1}`} onClick={() => onChange({...review, inventory: inventory.filter(entry => entry.id !== item.id)})}>Remove</button>
         </div>;})}

@@ -279,3 +279,36 @@ test('3D display edits preserve the floor-plan suggestion and the saved contour'
   const down=(x,z)=>new Raycaster(new Vector3(prop.x+x,3,prop.y+z),new Vector3(0,-1,0)).intersectObject(circle,true).length;
   assert.equal(down(.04,.04),0);assert.ok(down(.5,.5)>0);
 });
+
+test('recorded wall offsets override the photo and survive planning and persistence', async () => {
+  const {fitSuggestedLayout} = await import('../../backend/src/services/fit-suggested-layout.js');
+  const {projectSchema} = await import('../../backend/src/schemas.js');
+  const anchor = {x:0, y:.32, angle:90, source:'measured'};
+  const source = review([entry({anchor,fixed:true}), entry({id:'seat',name:'Seat',placement:null,dimensions:{width:.45,depth:.45,confirmed:true}})]);
+  const built = buildRoomLayout(source);
+  const draft = {...built,review:source,name:'Study'};
+  assert.equal(built.layout.photoPlacementCount,0);
+  assert.ok(projectSchema.safeParse(draft).success);
+  const original = structuredClone(draft);
+  const conflict = draft.items.map(item=>({...item,x:0,y:.32,angle:0}));
+  assert.throws(()=>validateSuggestion(draft,conflict), /fixed furniture/);
+  const fitted = fitSuggestedLayout(draft,conflict);
+  assert.deepEqual(fitted[0],draft.items[0]);
+  assert.deepEqual(checkRoomLayout(fitted,draft.room,source.geometry.door),[]);
+  assert.deepEqual(draft,original);
+  assert.equal(projectSchema.safeParse({...draft,items:conflict}).success,false);
+  assert.equal(projectSchema.safeParse({...draft,layout:{...built.layout,startingItems:conflict}}).success,false);
+  source.inventory[0].anchor.x = 5.99;
+  assert.match(layoutProblem(source),/crosses a wall/);
+});
+
+test('fixed doorway conflict is surfaced before planning and movable measurements retain the starting pose', () => {
+  const anchor = {x:0,y:3,angle:0,source:'placed'};
+  const source = review([entry({anchor,fixed:true,placement:null,dimensions:{width:1,depth:1,confirmed:true}})]);
+  const result = buildRoomLayout(source);
+  assert.match(planningProblem({...result,review:source}),/doorway/);
+  delete source.inventory[0].fixed;
+  const moved = validateSuggestion({...result,review:source},[{id:'desk',x:2,y:0,angle:90}]);
+  assert.equal(moved[0].x,2);
+  assert.equal(result.layout.startingItems[0].x,0);
+});

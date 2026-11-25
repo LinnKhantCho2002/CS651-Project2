@@ -105,6 +105,7 @@ const server = http.createServer(async (req, res) => {
       const metadata = JSON.parse(form.get('metadata')), audio = form.get('audio');
       assert.equal(selections.get(metadata.photoSelection.sessionId), uid, 'analysis must use a still-owned, live selection');
       assert.deepEqual(metadata.photoSelection.itemIds, ['fixture-photo']);
+      assert.deepEqual(metadata.photoSelection.views,[{id:'fixture-photo',wall:'right'}]);
       assert.ok(audio.size > 0 && /^audio\/(webm|mp4)/.test(audio.type));
       assert.ok(metadata.audio.durationMs >= 1000);
       const decoded = await validateAudio({buffer: Buffer.from(await audio.arrayBuffer())});
@@ -245,6 +246,7 @@ async function run(engine, browserType, options) {
     assert.ok(await button('Analyze room').isDisabled());
     await savedView(); await button('Start my first room').click(); await shown('Replace this draft?');
     await button('Cancel').click(); await editorView(); await shown('1 room photo imported');
+    await page.getByLabel('Wall faced in this photo').selectOption('right');
     const audio = page.locator('audio');
     const memoDir = await mkdtemp(join(tmpdir(), 'roomwise-memo-'));
     try {
@@ -429,6 +431,33 @@ async function run(engine, browserType, options) {
     await editorView(); await button('Move right').click(); await savedView(); await button('Update project').click(); await shown('Saved Renamed room.'); await editorView();
     assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
     assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
+    const panel = page.locator('.measurement-panel');
+    await panel.locator('summary').click();
+    await panel.getByLabel('Left wall (m)').fill('1.24');
+    await panel.getByLabel('Top wall (m)').fill('0.35');
+    await panel.getByLabel('I measured both wall distances.').check();
+    await panel.getByLabel('Keep this piece fixed in every layout.').check();
+    await panel.getByRole('button',{name:'Set starting position'}).click();
+    assert.ok(await button('Rotate 90°').isDisabled());
+    await desk.focus(); await page.keyboard.press('ArrowRight');
+    assert.equal(await desk.getAttribute('data-x'),'1.24');
+    if (!await panel.getByLabel('Left wall (m)').isVisible()) await panel.locator('summary').click();
+    await mobileFits();
+    await panel.screenshot({path:join(output,engine+'-fixed-editor.png')});
+    await savedView(); await button('Save plan version').click(); await shown('Saved plan version 1.');
+    await button('View plan version 1').click();
+    const detail = page.getByRole('article',{name:'Saved plan version 1'});
+    await detail.getByText('Recorded starting positions').waitFor();
+    assert.match(await detail.innerText(),/left 1.24 m, top 0.35 m/);
+    assert.equal(await page.locator('.moving-print [data-item="fixture-desk"]').getAttribute('data-y'),'0.35');
+    await detail.screenshot({path:join(output,engine+'-fixed-version.png')});
+    await page.emulateMedia({media:'print'});
+    await page.locator('.moving-print').screenshot({path:join(output,engine+'-fixed-print.png')});
+    await page.emulateMedia({media:'screen'});
+    await button('Open this version in editor').click(); await button('Open saved version').click();
+    await shown('Opened plan version 1.');
+    assert.equal(await desk.getAttribute('data-x'),'1.24');
+    assert.ok(await button('Move right').isDisabled());
     await page.evaluate(() => {window.fixtureMicDenied = false;});
     if (nativeRecording) {await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000});}
     await button('Sign out').click(); await page.waitForURL('**/login.html');

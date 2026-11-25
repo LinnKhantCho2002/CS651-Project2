@@ -1,3 +1,4 @@
+import {SavedPositions} from './StartingPosition.jsx';
 import {RoomViews} from './RoomPreview.jsx';
 import {MovingPlan} from './MovingPlan.jsx';
 import {PlacementReasons} from './PlacementReasons.jsx';
@@ -74,6 +75,7 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
         {renderLayout(detail.project.items, detail.project.room, detail.project.review?.geometry.door, 'Saved plan version layout',detail.project.review?.geometry.windows)}
         </RoomViews>
         <button type="button" className="btn btn-primary" onClick={()=>window.print()}>Print moving plan</button>
+        <SavedPositions inventory={detail.project.review?.inventory}/>
         <MovingPlan version={detail} renderLayout={renderLayout}/>
         <h4>Layout checks</h4><p>{detail.validation.warningCount ? `${detail.validation.warningCount} checks to review` : 'No footprint overlaps or boundary conflicts recorded.'} {!detail.validation.doorwayChecked && 'Doorway clearance was not confirmed for this snapshot.'}</p>
         {detail.validation.warnings.length > 0 && <ul>{detail.validation.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
