@@ -437,3 +437,26 @@ test('a visible photo front takes precedence over a nearby table and follows the
   // The backrest and seat front map to opposite ends of the same saved footprint.
   assert.ok(height(-1)>height(1)+.15);
 });
+
+test('a tight seating group can face its table while retaining the window desk, bookshelf and entry',async()=>{
+  const {fitSuggestedLayout}=await import('../../backend/src/services/fit-suggested-layout.js');
+  const {bearingOf,furnitureFacing,targetBearing,seatingAccessNotes}=await import('../../shared/furniture-facing.js');
+  const specs=[
+    ['s','Sofa',2.2,1.98,.2,1.5,90],['t','Coffee table',1.14,1.3,2.4,3.45,0],
+    ['a','Armchair',1.02,1.1,4.5,3.4,0],['b','Bookshelf',2.6,.78,5.1,.5,90],
+    ['d','Desk',2.1,1.08,2,.1,0],['c','Desk chair',.96,2.2,2.58,1.25,0],
+    ['side','Round side table',.84,.84,3.66,2.84,0],['lamp','Floor lamp',.48,.5,.2,.2,0]
+  ];
+  const source=review(specs.map(([id,name,width,depth,x,y,angle])=>entry({id,name,placement:null,
+    dimensions:{width,depth,confirmed:true},anchor:{x,y,angle,source:'placed'},
+    ...(id==='b'||id==='d'?{fixed:true}:{}),...(id==='side'?{shape:'round'}:{})})));
+  source.geometry={width:6,depth:5,confirmed:true,door:{x:0,y:4.1,width:.9,depth:.9,confirmed:true},windows:[{wall:'top',offset:2,length:2}]};
+  const draft={...buildRoomLayout(source),review:source};
+  const proposed=draft.items.map(item=>item.id==='s'?{...item,faceTargetId:'t'}:item);
+  const result=fitSuggestedLayout(draft,proposed);
+  assert.deepEqual(checkRoomLayout(result,draft.room,source.geometry.door),[]);
+  assert.deepEqual(seatingAccessNotes(result,draft.room),[]);
+  const [seat,table]=result;
+  assert.ok(Math.abs(bearingOf(furnitureFacing(seat,result,draft.room).direction)-targetBearing(seat,table))<=2);
+  for(const id of ['b','d']) assert.deepEqual(result.find(i=>i.id===id),draft.items.find(i=>i.id===id));
+});
