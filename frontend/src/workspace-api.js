@@ -87,6 +87,7 @@ function readLayoutItems(items) {
         !['x', 'y', 'width', 'depth', 'angle'].every(key => number(item[key])) ||
         item.width <= 0 || item.depth <= 0 || item.width > 20 || item.depth > 20 ||
         (item.height !== undefined && (!number(item.height) || item.height < .01 || item.height > 20)) ||
+        (item.facing !== undefined && !['top','right','bottom','left'].includes(item.facing)) ||
         (item.furnitureStyle !== undefined && !Object.hasOwn(furnitureStyles,item.furnitureStyle)) ||
         item.x < 0 || item.y < 0 || ![0, 90].includes(item.angle) ||
         !validItemShape(item) || !/^#[0-9a-f]{6}$/i.test(item.color || '') || (item.outline !== undefined && !validOutline(item.outline))) throw invalid();

@@ -1,6 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {appearance,furnitureStyles} from '../../shared/furniture-appearance.js';
 
+import {directions,furnitureFacing,seatingSizeNotes,seatingAccessNotes} from '../../shared/furniture-facing.js';
+
 function HeightInput({item,onChange}) {
   const [draft,setDraft]=useState(item.height?.toString()??'');
   useEffect(()=>setDraft(item.height?.toString()??''),[item.id,item.height]);
@@ -15,7 +17,7 @@ function HeightInput({item,onChange}) {
     onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}}}/></label>;
 }
 
-export function RoomPreview({items,room,door,windows,selected,onSelect,onAppearance,onMove,fixedIds,onUnavailable}) {
+export function RoomPreview({items,room,door,windows,selected,onSelect,onAppearance,onMove,fixedIds,inventory,onUnavailable}) {
   const host=useRef(null),engine=useRef(null),[ready,setReady]=useState(false);
   const [localId,setLocalId]=useState(null);
   const item=items.find(i=>i.id===(selected??localId))||items[0];
@@ -45,6 +47,8 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
   },[ready,items,room,door,windows]);
   useEffect(()=>{if(ready)engine.current.select(item?.id);},[ready,item?.id]);
   const form=appearance(item);
+  const facing=furnitureFacing(item,items,room);
+
   return <section className="room-preview" aria-label="3D room preview">
     <div className="room-model" ref={host}>{!ready&&<p role="status">Opening 3D view…</p>}</div>
     <div className="camera-controls" aria-label="3D camera controls">
@@ -54,13 +58,17 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
       <button type="button" disabled={!ready} onClick={()=>engine.current.zoom(1/1.2)} aria-label="Zoom out">−</button>
       <button type="button" disabled={!ready} onClick={()=>engine.current.home()}>Reset view</button>
     </div>
-    <p className="small muted">{onMove?'Drag furniture to move it. Drag empty space to orbit.':'Drag to orbit.'} Right-drag to pan. Use two fingers to pan or pinch to zoom. Blue marks windows and tan marks doorway clearance.</p>
+    <p className="small muted">{onMove?'Drag furniture to move it. Drag empty space to orbit.':'Drag to orbit.'} Right-drag to pan. Use two fingers to pan or pinch to zoom. Blue marks windows and tan marks doorway clearance. Wall and window heights are illustrative.</p>
     <div className="model-fields"><label>Furniture in 3D<select className="form-select" value={item.id} onChange={e=>pick(e.target.value)}>
       {items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
     {onAppearance&&<><label>Furniture style<select className="form-select" value={item.furnitureStyle??''} onChange={e=>onAppearance(item.id,{furnitureStyle:e.target.value||undefined})}>
       <option value="">Automatic ({furnitureStyles[appearance({...item,furnitureStyle:undefined}).style][0]})</option>
       {Object.entries(furnitureStyles).map(([key,[label]])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <HeightInput item={item} onChange={patch=>onAppearance(item.id,patch)}/></>}</div>
+      <HeightInput item={item} onChange={patch=>onAppearance(item.id,patch)}/>
+      {facing && <label>Facing direction<select aria-label="Facing direction" className="form-select" value={item.facing||''} disabled={fixedIds?.has(item.id)} onChange={event=>onMove(item.id,{facing:event.target.value||undefined})}>
+        <option value="">Automatic</option>{directions.map(side=><option key={side} value={side}>{side[0].toUpperCase()+side.slice(1)} of plan</option>)}</select></label>}</>}</div>
+    {facing && <p className="small mb-1">{facing.source==='estimated'?'Estimated front':'Chosen front'} · {facing.direction} of the floor plan</p>}
+
     <p className="small muted mb-0">{item.name} · {furnitureStyles[form.style][0]} · {form.height} m {item.height==null?'default model height':'entered height'}.</p>
   </section>;
 }
@@ -68,6 +76,7 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
 export function RoomViews({children,view:editorView,onViewChange,...props}) {
   const [localView,setLocalView]=useState('model');
   const [unavailable,setUnavailable]=useState(false);
+  const notes=[...seatingSizeNotes(props.items,props.inventory),...seatingAccessNotes(props.items,props.room)];
   const view=editorView ?? localView;
   const setView=onViewChange ?? setLocalView;
   function choose(next) {setUnavailable(false);setView(next);}
@@ -76,5 +85,6 @@ export function RoomViews({children,view:editorView,onViewChange,...props}) {
     <button type="button" aria-pressed={view==='model'} onClick={()=>choose('model')}>3D view</button>
     <button type="button" aria-pressed={view==='plan'} onClick={()=>choose('plan')}>2D floor plan</button>
   </div>{unavailable && <p role="status">The 3D view could not load. Your floor plan is open.</p>}
-  {view==='model'?<RoomPreview {...props} onUnavailable={showFloorPlan}/>:children}</>;
+  {view==='model'?<RoomPreview {...props} onUnavailable={showFloorPlan}/>:children}
+  {notes.length>0 && <aside className="review-uncertainty mt-3"><strong>Check the seating layout</strong><ul className="mb-0">{notes.map(note=><li key={note}>{note}</li>)}</ul></aside>}</>;
 }

@@ -17,6 +17,7 @@ export function appearance(item) {
 
 export function floorPlanItem({furnitureStyle, height, ...item}) {return item;}
 export function keepAppearance(item, from) {
-  return {...floorPlanItem(item), ...(from?.height != null ? {height:from.height} : {}),
+  const {facing,...geometry}=floorPlanItem(item);
+  return {...geometry, ...(from?.facing ? {facing:from.facing} : {}), ...(from?.height != null ? {height:from.height} : {}),
     ...(from?.furnitureStyle ? {furnitureStyle:from.furnitureStyle} : {})};
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {SVGRenderer} from 'three/addons/renderers/SVGRenderer.js';
+import {furnitureFacing} from '../../shared/furniture-facing.js';
 import {clampItem} from '../../shared/layout-geometry.js';
 import {furnitureModel} from './furniture-model.js';
 
@@ -12,6 +13,44 @@ function disposeTree(root) {
 function cuboid(w,h,d,color,x,y,z) {
   const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color}));
   mesh.position.set(x,y,z);return mesh;
+}
+// All wall lengths and opening offsets use plan coordinates. The upper part of
+// the two camera-side walls is cut away so it cannot conceal the furniture.
+function roomWalls(room,door,windows,model) {
+  const panels=[];
+  for (const side of ['top','right','bottom','left']) {
+    const horizontal=side==='top'||side==='bottom';
+    const length=horizontal?room.width:room.depth;
+    const edge={top:0,right:room.width,bottom:room.depth,left:0}[side];
+    const outside=(side==='top'||side==='left')?-.035:.035;
+    const upper=new THREE.Group();
+    model.add(upper);
+    panels.push({side,upper});
+    function section(parent,start,end,low,high,color,thickness=.07) {
+      if (end<=start || high<=low) return;
+      const mid=(start+end)/2;
+      parent.add(cuboid(horizontal?end-start:thickness,high-low,horizontal?thickness:end-start,
+        color,horizontal?mid:edge+outside,(low+high)/2,horizontal?edge+outside:mid));
+    }
+    const spans=(windows||[]).filter(win=>win.wall===side).map(win=>[win.offset,win.offset+win.length]);
+    const touches=door && Math.abs(({top:door.y,right:door.x+door.width,bottom:door.y+door.depth,left:door.x})[side]-edge)<.01;
+    const clearance=touches?(horizontal?[door.x,door.x+door.width]:[door.y,door.y+door.depth]):null;
+    const cuts=[...new Set([0,length,...spans.flat(),...(clearance||[])].map(n=>Math.max(0,Math.min(length,n))))].sort((a,b)=>a-b);
+    for(let i=1;i<cuts.length;i++) {
+      const start=cuts[i-1],end=cuts[i],mid=(start+end)/2;
+      if(clearance && mid>clearance[0] && mid<clearance[1]) continue;
+      const hasWindow=spans.some(([a,b])=>mid>a && mid<b);
+      section(model,start,end,0,.09,hasWindow?'#478c99':'#cbbfae');
+      section(upper,start,end,.09,hasWindow ? .66 : 1.48,'#e8e1d5');
+      if(hasWindow) {
+        section(upper,start,end,.66,.70,'#ae9d87',.13);
+        section(upper,start,end,.70,1.36,'#b9dbe1',.025);
+        for (const post of [start,mid,end-.035]) section(upper,post,Math.min(end,post+.035),.70,1.36,'#f2eee4');
+        section(upper,start,end,1.36,1.48,'#e8e1d5');
+      }
+    }
+  }
+  return panels;
 }
 export function mountScene(host,{onSelect,canMove,onMove}) {
   let renderer;
@@ -40,7 +79,12 @@ export function mountScene(host,{onSelect,canMove,onMove}) {
   const roomCenter=new THREE.Vector3();
   let model=new THREE.Group(),objects=[],radius=4,roomKey='',selection;
   scene.add(model);
-  function render(){renderer.render(scene,camera);}
+  let walls=[];
+  function render(){
+    const dx=camera.position.x-controls.target.x,dz=camera.position.z-controls.target.z;
+    for(const {side,upper} of walls) upper.visible=({left:dx,right:-dx,top:dz,bottom:-dz})[side]>.001;
+    renderer.render(scene,camera);
+  }
   function size(){
     const w=host.clientWidth,h=host.clientHeight;
     if(!w||!h)return;
@@ -89,7 +133,8 @@ export function mountScene(host,{onSelect,canMove,onMove}) {
       const z=horizontal?(win.wall==='bottom'?d:0):win.offset+win.length/2;
       model.add(cuboid(horizontal?win.length:.06,.075,horizontal?.06:win.length,'#27879c',x,.035,z));
     }
-    objects=items.map(furnitureModel);model.add(...objects);
+    walls=roomWalls(room,door,windows,model);
+    objects=items.map(item=>furnitureModel(item,furnitureFacing(item,items,room)?.direction));model.add(...objects);
     const bounds=new THREE.Box3().setFromObject(model);
     const span=bounds.getSize(new THREE.Vector3());
     radius=Math.max(.3,span.length()/2);

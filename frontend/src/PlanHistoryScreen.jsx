@@ -75,7 +75,7 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
           {!confirm && <button className="btn btn-primary" disabled={locked} onClick={()=>setConfirm(true)}>Open this version in editor</button>}
         </div></header>
         {confirm && <div className="review-uncertainty" role="group" aria-label="Confirm opening plan version"><p>Open version {detail.number} in the editor? Unsaved room edits and fresh photo/voice inputs will be replaced. This will not save over your current project.</p><div className="photo-actions"><button className="btn btn-outline-primary" onClick={() => setConfirm(false)}>Keep editing current layout</button><button className="btn btn-primary" onClick={() => {track('plan_version_opened'); onOpen(detail);}}>Open saved version</button></div></div>}
-        <RoomViews key={detail.id} items={detail.project.items} room={detail.project.room} door={detail.project.review?.geometry.door} windows={detail.project.review?.geometry.windows}>
+        <RoomViews inventory={detail.project.review?.inventory} key={detail.id} items={detail.project.items} room={detail.project.room} door={detail.project.review?.geometry.door} windows={detail.project.review?.geometry.windows}>
         {renderLayout(detail.project.items, detail.project.room, detail.project.review?.geometry.door, 'Saved plan version layout',detail.project.review?.geometry.windows)}
         </RoomViews>
         <SavedPositions inventory={detail.project.review?.inventory}/>

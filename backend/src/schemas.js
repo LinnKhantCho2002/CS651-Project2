@@ -43,6 +43,7 @@ const geometry = z.strictObject({windows:z.array(wallWindow).max(12).optional(),
 const room = z.strictObject({width: dimension, depth: dimension});
 const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance,
   width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]),
+  facing:z.enum(['top','right','bottom','left']).optional(),
   height: z.number().min(.01).max(20).optional(), furnitureStyle:z.enum(Object.keys(furnitureStyles)).optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i), shape: shape.optional(), outline: outline.refine(validOutline).optional()}).refine(validItemShape)).min(1).max(100);
 const layout = z.strictObject({source: z.literal('photo-estimate'), analysisId: identifier,

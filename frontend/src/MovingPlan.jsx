@@ -4,13 +4,14 @@ import {createPortal} from 'react-dom';
 
 // Every printed value comes from the selected immutable version, including edits
 // made after a suggestion. Old manual projects may have no starting snapshot.
+import {furnitureFacing,seatingAccessNotes,seatingSizeNotes} from '../../shared/furniture-facing.js';
 import {SavedPositions} from './StartingPosition.jsx';
 export function MovingPlan({version, renderLayout}) {
   const {project,validation} = version;
   const from = project.layout?.startingItems;
   const moves = project.items.filter(item => {
     const old = from?.find(entry => entry.id === item.id);
-    return !old || old.x !== item.x || old.y !== item.y || old.angle !== item.angle;
+    return !old || old.x !== item.x || old.y !== item.y || old.angle !== item.angle || furnitureFacing(old,from,project.layout.startingRoom)?.direction !== furnitureFacing(item,project.items,project.room)?.direction;
   });
   const remaining = new Map(moves.map(item => [item.id, item]));
   const occupied = new Map((from || []).map(item => [item.id, item]));
@@ -35,6 +36,7 @@ export function MovingPlan({version, renderLayout}) {
     {renderLayout(project.items,project.room,geometry?.door,'Printed room layout',geometry?.windows)}
     <SavedPositions inventory={project.review?.inventory}/>
     <h2>Before moving furniture</h2><p>Check the actual sizes and walking space. {validation.doorwayChecked?'Keep the marked doorway clear.':'Measure the doorway clearance.'}</p>
+    {[...seatingSizeNotes(project.items,project.review?.inventory),...seatingAccessNotes(project.items,project.room)].map(note=><p key={note}>{note}</p>)}
     {validation.warnings.map(w=><p key={w}>{w}</p>)}
     {project.review?.inventory.filter(i=>!i.dimensions?.confirmed).map(i=><div key={i.id}>Measure {i.name} to confirm its footprint.</div>)}
     <h2>{from?'Moving checklist':'Saved furniture positions'}</h2>

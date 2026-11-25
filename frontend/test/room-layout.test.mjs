@@ -344,3 +344,49 @@ test('automatic fixture retention distinguishes a built-in wardrobe from adjacen
   wardrobe.allowRelocation = true;
   assert.equal(fitSuggestedLayout(draft,target)[0].x,1);
 });
+
+test('legacy seating faces usable targets and a chosen front survives a project round trip', async () => {
+  const {furnitureFacing,seatingSizeNotes,seatingAccessNotes}=await import('../../shared/furniture-facing.js');
+  const {projectSchema}=await import('../../backend/src/schemas.js');
+  const room={width:6,depth:5};
+  const sofa={id:'sofa',name:'Green Sofa',width:2.2,depth:1.98,x:.2,y:1.6,angle:90,color:'#798577'};
+  const chair={...sofa,id:'chair',name:'Desk Chair',x:2.52,y:1.25,width:.96,depth:2.2,angle:0};
+  const desk={...chair,id:'desk',name:'Writing Desk',width:2.1,depth:1.08,x:1.95,y:.1};
+  const table={...desk,id:'table',name:'Wooden Coffee Table',x:2.4,y:3.45,width:1.14,depth:1.3};
+  const items=[sofa,chair,desk,table];
+  assert.equal(furnitureFacing(sofa,items,room).direction,'right');
+  assert.equal(furnitureFacing(chair,items,room).direction,'top');
+  assert.match(seatingAccessNotes(items,room).join(' '),/Desk Chair/);
+  assert.equal(seatingSizeNotes(items,[{id:'chair'},{id:'sofa',dimensions:{confirmed:true}}]).length,1);
+  const project={name:'Study',items:[{...sofa,facing:'bottom'},chair,desk,table],room,review:null};
+  const parsed=projectSchema.parse(project);
+  const saved=readProject({...parsed,id:'saved'}).items[0];
+  assert.deepEqual(furnitureFacing(saved,items,room),{direction:'bottom',source:'chosen'});
+});
+
+test('the rendered back of a rotated sofa is opposite its front for all four choices',async()=>{
+  const {furnitureModel}=await import('../src/furniture-model.js');
+  const {Vector3,Raycaster}=await import('three');
+  const sofa={id:'s',name:'Sofa',width:2,depth:1,x:1,y:1,angle:90,color:'#798577'};
+  for(const [direction,dx,dz] of [['right',1,0],['left',-1,0],['top',0,-1],['bottom',0,1]]) {
+    const model=furnitureModel(sofa,direction);
+    model.updateMatrixWorld(true);
+    const surface=sign=>new Raycaster(new Vector3(1.5+.02*dz+sign*dx*.46,3,2+.04*dx+sign*dz*.92),new Vector3(0,-1,0)).intersectObject(model,true)[0].point.y;
+    assert.ok(surface(-1)>surface(1)+.2,direction);
+  }
+});
+
+test('fitting a new layout leaves access in front of seating where a nearby placement permits it',async()=>{
+  const {fitSuggestedLayout}=await import('../../backend/src/services/fit-suggested-layout.js');
+  const {seatingAccessNotes}=await import('../../shared/furniture-facing.js');
+  const source=review([
+    entry({id:'sofa',name:'Sofa',dimensions:{width:2,depth:.8,confirmed:true},placement:null,anchor:{x:1,y:0,angle:0,source:'measured'},fixed:true}),
+    entry({id:'coffee',name:'Coffee Table',dimensions:{width:.8,depth:.5,confirmed:true},placement:null})
+  ]);
+  const draft={...buildRoomLayout(source),review:source};
+  const proposed=draft.items.map(i=>i.id==='coffee'?{...i,x:1.6,y:.82}:i);
+  assert.equal(seatingAccessNotes(proposed,draft.room).length,1);
+  const fitted=fitSuggestedLayout(draft,proposed);
+  assert.deepEqual(seatingAccessNotes(fitted,draft.room),[]);
+  assert.deepEqual(fitted[0],draft.items[0]);
+});

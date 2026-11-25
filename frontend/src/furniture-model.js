@@ -1,14 +1,24 @@
 import * as THREE from 'three';
 import clipping from 'polygon-clipping';
+import {directions} from '../../shared/furniture-facing.js';
 import {appearance} from '../../shared/furniture-appearance.js';
 import {footprintVertices} from '../../shared/layout-geometry.js';
 
-export function furnitureModel(item) {
+// Turn the details inside the saved perimeter. Rotating the mesh as a whole
+// would move asymmetric outlines away from the corresponding 2D footprint.
+export function furnitureModel(item, facing) {
   const group = new THREE.Group();
   const {width:w, depth:d} = item, {style,height:h} = appearance(item);
   const polygon = item.shape === 'round'
     ? Array.from({length:48}, (_,i) => [w/2*(1+Math.cos(i*Math.PI/24)),d/2*(1+Math.sin(i*Math.PI/24))])
     : footprintVertices({...item, angle:0});
+  const turns = facing ? (directions.indexOf(facing)-(item.angle===90?1:0)+4)%4 : 0;
+  function oriented(x,z) {
+    if (turns===1) return [(1-z)*w,x*d];
+    if (turns===2) return [(1-x)*w,(1-z)*d];
+    if (turns===3) return [z*w,(1-x)*d];
+    return [x*w,z*d];
+  }
   const material = color => new THREE.MeshLambertMaterial({color});
   const body=material(item.color), trim=material(new THREE.Color(item.color).multiplyScalar(.73));
   const wood=material('#846747'), light=material(new THREE.Color(item.color).lerp(new THREE.Color('#ffffff'),.16));
@@ -36,7 +46,7 @@ export function furnitureModel(item) {
     mesh.position.y=bottom;mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
   }
   function portion(x0,z0,x1,z1,bottom,top,paint,radius=0) {
-    const clip=[[[x0*w,z0*d],[x1*w,z0*d],[x1*w,z1*d],[x0*w,z1*d]]];
+    const clip=[[oriented(x0,z0),oriented(x1,z0),oriented(x1,z1),oriented(x0,z1)]];
     for (const [outer] of clipping.intersection([polygon],clip)) prism(outer,bottom,top,paint,radius);
   }
   function slab(bottom,top,paint=body) {prism(polygon,bottom*h,top*h,paint);}
@@ -66,7 +76,7 @@ export function furnitureModel(item) {
     const seatBase=upholstered ? .40 : .48, seatTop=upholstered ? .57 : .55;
     legs(0,upholstered ? .14 : seatBase);
     slab(upholstered ? .14 : seatBase,upholstered ? seatBase : seatTop,trim);
-    const seats=style==='sofa'?Math.max(2,Math.min(4,Math.round(w/.82))):1;
+    const seats=style==='sofa'?Math.max(2,Math.min(4,Math.round((turns%2?d:w)/.82))):1;
     for(let i=0;i<seats;i++) {
       portion(i/seats+.007,.08,(i+1)/seats-.007,1,h*seatBase,h*seatTop,light,.045);
       if(upholstered)portion(i/seats+.012,.04,(i+1)/seats-.012,.23,h*seatTop,h*.97,body,.035);
