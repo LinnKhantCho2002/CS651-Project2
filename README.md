@@ -45,6 +45,8 @@ npm start      # Serve the built application without file watchers
 
 ## Structure
 
+[Application source files and their GitHub issues](docs/component-issues.md)
+
 | Path | Purpose |
 | --- | --- |
 | `frontend/src/workspace.jsx` | Reused Project 1 editor, SVG room canvas, measurements, comparison, saved-layout navigation |
