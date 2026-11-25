@@ -2,7 +2,30 @@ import polygonClipping from 'polygon-clipping';
 
 // One geometry boundary for the server, editor and suggested layouts.
 export const round = value => Math.round(value * 100) / 100;
-export const footprint = item => item.angle === 90 ? {width: item.depth, depth: item.width} : {width: item.width, depth: item.depth};
+export const validAngle = value => Number.isInteger(value) && value >= 0 && value < 360;
+export const normalizeAngle = degrees => ((Math.round(degrees) % 360) + 360) % 360;
+
+// x/y locate the enclosing box. All renderers and collision checks transform
+// the same local contour, including the offset of the rotated origin.
+export function rotationFrame(item) {
+  const radians=(item.angle || 0)*Math.PI/180;
+  const c=Math.round(Math.cos(radians)*1e12)/1e12, s=Math.round(Math.sin(radians)*1e12)/1e12;
+  if (item.shape==='round') {
+    const r=item.width/2;
+    return {c,s,ox:r*(1-c+s),oy:r*(1-s-c),width:item.width,depth:item.depth};
+  }
+  const points=item.outline || rectangle;
+  const xs=points.map(p=>p.x*item.width*c-p.y*item.depth*s);
+  const ys=points.map(p=>p.x*item.width*s+p.y*item.depth*c);
+  const ox=-Math.min(...xs),oy=-Math.min(...ys);
+  return {c,s,ox,oy,width:Math.max(...xs)+ox,depth:Math.max(...ys)+oy};
+}
+export function footprint(item) {
+  if (!(item.angle % 180) || item.shape==='round') return {width:item.width,depth:item.depth};
+  if (!(item.angle % 90)) return {width:item.depth,depth:item.width};
+  const {width,depth}=rotationFrame(item);
+  return {width,depth};
+}
 export const overlaps = (a, b) => a.x < b.x + b.width - .005 && a.x + a.width > b.x + .005 && a.y < b.y + b.depth - .005 && a.y + a.depth > b.y + .005;
 const rectangle = [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: 1}, {x: 0, y: 1}];
 const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -36,9 +59,8 @@ export function validOutline(points) {
 // Stored vertices use the unrotated item frame. The item's position always
 // refers to the top left of the rotated bounding box.
 export function footprintVertices(item) {
-  const {width, depth} = footprint(item);
-  return (item.outline || rectangle).map(({x, y}) => item.angle === 90
-    ? [(1 - y) * width, x * depth] : [x * width, y * depth]);
+  const {c,s,ox,oy}=rotationFrame(item);
+  return (item.outline || rectangle).map(({x,y})=>[ox+c*x*item.width-s*y*item.depth,oy+s*x*item.width+c*y*item.depth]);
 }
 
 // Test the actual circular edge, including against concave photo outlines.
@@ -72,7 +94,7 @@ export function footprintsOverlap(left, right) {
   if (!overlaps({...left, ...footprint(left)}, {...right, ...footprint(right)})) return false;
   if (left.shape === 'round') return circleIntersects(left, right);
   if (right.shape === 'round') return circleIntersects(right, left);
-  if (!left.outline && !right.outline) return true;
+  if (!left.outline && !right.outline && !(left.angle % 90) && !(right.angle % 90)) return true;
   const ring = item => [footprintVertices(item).map(([x, y]) => [item.x + x, item.y + y])];
   return polygonClipping.intersection(ring(left), ring(right)).length > 0;
 }

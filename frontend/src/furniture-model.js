@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import clipping from 'polygon-clipping';
-import {directions} from '../../shared/furniture-facing.js';
+import {bearingOf} from '../../shared/furniture-facing.js';
 import {appearance} from '../../shared/furniture-appearance.js';
-import {footprintVertices} from '../../shared/layout-geometry.js';
+import {footprintVertices,rotationFrame,normalizeAngle} from '../../shared/layout-geometry.js';
 
 // Turn the details inside the saved perimeter. Rotating the mesh as a whole
 // would move asymmetric outlines away from the corresponding 2D footprint.
@@ -12,7 +12,7 @@ export function furnitureModel(item, facing) {
   const polygon = item.shape === 'round'
     ? Array.from({length:48}, (_,i) => [w/2*(1+Math.cos(i*Math.PI/24)),d/2*(1+Math.sin(i*Math.PI/24))])
     : footprintVertices({...item, angle:0});
-  const turns = facing ? (directions.indexOf(facing)-(item.angle===90?1:0)+4)%4 : 0;
+  const turns = facing != null ? Math.round(normalizeAngle(bearingOf(facing)-item.angle-180)/90)%4 : 0;
   function oriented(x,z) {
     if (turns===1) return [(1-z)*w,x*d];
     if (turns===2) return [(1-x)*w,(1-z)*d];
@@ -89,6 +89,11 @@ export function furnitureModel(item, facing) {
     portion(0,0,.055,1,0,h,body); portion(.945,0,1,1,0,h,body);
     if(style==='shelf') {slab(.33,.365);slab(.65,.685);}
     else {portion(.01,.9,.49,1,h*.065,h*.95,body);portion(.51,.9,.99,1,h*.065,h*.95,light);}
+  } else if(style==='screen') {
+    slab(0,.045,trim);
+    portion(.44,.38,.56,.62,h*.04,h*.23,trim);
+    portion(0,.35,1,.60,h*.19,h,trim);
+    portion(.025,.60,.975,.63,h*.22,h*.97,material('#273338'));
   } else if(style==='bed') {
     slab(.04,.30,trim);slab(.30,.66,light);portion(0,0,1,.08,0,h,body);
     portion(.10,.11,.90,.29,h*.66,h*.76,light);
@@ -96,8 +101,9 @@ export function furnitureModel(item, facing) {
     slab(0,.045,wood);portion(.45,.45,.55,.55,h*.045,h*.80,wood);slab(.76,1,light);
   } else if(style==='stool') {legs(0,.65);slab(.65,1);}
   else slab(0,1);
-  group.position.set(item.x+(item.angle===90?d:0),0,item.y);
-  group.rotation.y=item.angle===90?-Math.PI/2:0;
+  const {ox,oy}=rotationFrame(item);
+  group.position.set(item.x+ox,0,item.y+oy);
+  group.rotation.y=-item.angle*Math.PI/180;
   group.userData.itemId=item.id;
   return group;
 }

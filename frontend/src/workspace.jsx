@@ -1,4 +1,4 @@
-import {furnitureFacing,directions} from '../../shared/furniture-facing.js';
+import {furnitureFacing,bearingOf,directionOf} from '../../shared/furniture-facing.js';
 import {RoomViews} from './RoomPreview.jsx';
 import {keepAppearance} from '../../shared/furniture-appearance.js';
 import {OutlineEditor} from './OutlineEditor.jsx';
@@ -37,9 +37,9 @@ const clone=items=>items.map(i=>({...i}));
 const size=item=>{const box=footprint(item);return[box.width,box.depth]};
 const clamp=clampItem;
 const exampleDoor=room=>({x:.4,y:room.depth-.9,width:.9,depth:.9});
-function NumericField({label,value,onChange,min=.2,max=8,disabled=false}){
+function NumericField({label,value,onChange,min=.2,max=8,step=.05,disabled=false}){
  const[draft,setDraft]=useState(String(value));useEffect(()=>setDraft(String(value)),[value]);
- return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" step="0.05" min={min} max={max} value={draft} disabled={disabled} onBlur={()=>{const n=Number(draft);if(!draft||!Number.isFinite(n)||n<min||n>max)setDraft(String(value))}} onChange={e=>{setDraft(e.target.value);const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=min&&n<=max)onChange(round(n))}}/></label>;
+ return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" step={step} min={min} max={max} value={draft} disabled={disabled} onBlur={()=>{const n=Number(draft);if(!draft||!Number.isFinite(n)||n<min||n>max)setDraft(String(value))}} onChange={e=>{setDraft(e.target.value);const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=min&&n<=max)onChange(round(n))}}/></label>;
 }
 function FurnitureItem({item,facing,selected,editable,onSelect,onMove,example,svgRef,marker,markerSize}){
  const drag=useRef(null);const[w,d]=size(item);const scale=100;
@@ -56,12 +56,12 @@ function FurnitureItem({item,facing,selected,editable,onSelect,onMove,example,sv
  return <g transform={`translate(${40+item.x*scale} ${40+item.y*scale})`} className={'furniture '+(selected?'chosen':'')} role={onSelect?'button':'img'} tabIndex={onSelect?0:undefined} aria-label={onSelect?'Select '+item.name.toLowerCase():item.name} aria-pressed={onSelect?selected:undefined} data-item={item.id} data-x={item.x} data-y={item.y} onPointerDown={onSelect?start:undefined} onPointerMove={move} onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null} onLostPointerCapture={()=>drag.current=null} onClick={onSelect?()=>onSelect(item.id):undefined} onKeyDown={onSelect?handleKey:undefined}>
  <title>{item.name}</title>
  {item.shape === 'round' ? <circle className="furniture-footprint" cx={w*scale/2} cy={w*scale/2} r={w*scale/2} {...paint}/>
-  : example ? <rect className="furniture-footprint" width={w*scale} height={d*scale} rx={item.id==='coffee'?10:5} {...paint}/>
+  : example && !(item.angle%180) ? <rect className="furniture-footprint" width={w*scale} height={d*scale} rx={item.id==='coffee'?10:5} {...paint}/>
   : <polygon className="furniture-footprint" points={footprintVertices(item).map(([x,y])=>`${round(x*scale)},${round(y*scale)}`).join(' ')} {...paint}/>}
- {example&&item.id==='sofa'&&w>.3&&d>.3&&<><rect x="7" y="8" width={w*scale-14} height={d*scale/2-12} rx="4" fill="#a4b39c"/><rect x="7" y={d*scale/2+3} width={w*scale-14} height={d*scale/2-11} rx="4" fill="#a4b39c"/></>}
- {example&&item.id==='desk'&&<rect x={w*scale*.25} y={d*scale*.23} width={w*scale*.48} height={d*scale*.4} rx="2" fill="#365b49"/>}
- {example&&item.id==='shelf'&&[.25,.5,.75].map(p=><path key={p} d={item.angle%180?`M2 ${d*scale*p}H${w*scale-2}`:`M${w*scale*p} 2V${d*scale-2}`} stroke="#8f7756" strokeWidth="2"/>)}
- {facing && <g aria-label={`Front toward ${facing.direction} of plan`} transform={`translate(${w*scale/2} ${d*scale/2}) rotate(${directions.indexOf(facing.direction)*90})`}><path d="M-3 0L0 4L3 0" transform={`translate(0 ${Math.min(w,d)*scale*.28})`} fill="none" stroke="#273e32" strokeWidth="1.7"/></g>}
+ {example&&!(item.angle%90)&&item.id==='sofa'&&w>.3&&d>.3&&<><rect x="7" y="8" width={w*scale-14} height={d*scale/2-12} rx="4" fill="#a4b39c"/><rect x="7" y={d*scale/2+3} width={w*scale-14} height={d*scale/2-11} rx="4" fill="#a4b39c"/></>}
+ {example&&!(item.angle%90)&&item.id==='desk'&&<rect x={w*scale*.25} y={d*scale*.23} width={w*scale*.48} height={d*scale*.4} rx="2" fill="#365b49"/>}
+ {example&&!(item.angle%90)&&item.id==='shelf'&&[.25,.5,.75].map(p=><path key={p} d={item.angle%180?`M2 ${d*scale*p}H${w*scale-2}`:`M${w*scale*p} 2V${d*scale-2}`} stroke="#8f7756" strokeWidth="2"/>)}
+ {facing && <g aria-label={`Front toward ${facing.direction} of plan`} transform={`translate(${w*scale/2} ${d*scale/2}) rotate(${bearingOf(facing.direction)-180})`}><path d="M-3 0L0 4L3 0" transform={`translate(0 ${Math.min(w,d)*scale*.28})`} fill="none" stroke="#273e32" strokeWidth="1.7"/></g>}
  {marker ? <text x={w*scale/2} y={d*scale/2} textAnchor="middle" dominantBaseline="central" fontSize={markerSize} fontWeight="700" fill="#1b3025">{marker}</text> : <text x={w*scale/2} y={d*scale/2+4} textAnchor="middle" className="furniture-label">{label.length>labelLimit?label.slice(0,labelLimit-1)+'…':label}</text>}
  </g>;
 }
@@ -99,7 +99,7 @@ function MeasurementPanel({positionControl,fixed,item,room,onUpdate,onRoom,onCal
  {drawing && editable && !shapeDisabled ? <OutlineEditor item={item} onCancel={()=>setDrawing(false)} onApply={outline=>{onShape('custom',undefined,outline);setDrawing(false);}}/>
    : <button type="button" className="btn btn-outline-primary mb-3" disabled={!editable || fixed || shapeDisabled} onClick={()=>setDrawing(true)}>Edit outline</button>}</>}
  {item.shape === 'round' ? <NumericField label="Diameter (m)" value={item.width} min={.01} max={20} disabled={!editable || fixed || shapeDisabled} onChange={diameter=>onShape('round',diameter)}/>
- : <div className="dimension-grid"><NumericField label="Width (m)" value={item.width} min={.01} max={20} disabled={!editable || fixed} onChange={width=>onUpdate({width})}/><NumericField label="Depth (m)" value={item.depth} min={.01} max={20} disabled={!editable || fixed} onChange={depth=>onUpdate({depth})}/></div>}<p className="position-readout">Position: X {item.x.toFixed(2)} m · Y {item.y.toFixed(2)} m</p><div className="nudge-controls" aria-label="Move selected furniture"><button aria-label="Move left" disabled={!editable || fixed} onClick={()=>onUpdate({x:item.x-.1})}>←</button><button aria-label="Move up" disabled={!editable || fixed} onClick={()=>onUpdate({y:item.y-.1})}>↑</button><button aria-label="Move down" disabled={!editable || fixed} onClick={()=>onUpdate({y:item.y+.1})}>↓</button><button aria-label="Move right" disabled={!editable || fixed} onClick={()=>onUpdate({x:item.x+.1})}>→</button></div><button className="btn btn-outline-primary w-100 mt-3" disabled={!editable || fixed} onClick={()=>onUpdate({angle:(item.angle+90)%180})}>Rotate 90°</button>
+ : <div className="dimension-grid"><NumericField label="Width (m)" value={item.width} min={.01} max={20} disabled={!editable || fixed} onChange={width=>onUpdate({width})}/><NumericField label="Depth (m)" value={item.depth} min={.01} max={20} disabled={!editable || fixed} onChange={depth=>onUpdate({depth})}/></div>}<p className="position-readout">Position: X {item.x.toFixed(2)} m · Y {item.y.toFixed(2)} m</p><div className="nudge-controls" aria-label="Move selected furniture"><button aria-label="Move left" disabled={!editable || fixed} onClick={()=>onUpdate({x:item.x-.1})}>←</button><button aria-label="Move up" disabled={!editable || fixed} onClick={()=>onUpdate({y:item.y-.1})}>↑</button><button aria-label="Move down" disabled={!editable || fixed} onClick={()=>onUpdate({y:item.y+.1})}>↓</button><button aria-label="Move right" disabled={!editable || fixed} onClick={()=>onUpdate({x:item.x+.1})}>→</button></div><NumericField label="Rotation (degrees clockwise)" min={0} max={359} step={1} value={item.angle} disabled={!editable || fixed} onChange={angle=>onUpdate({angle:Math.round(angle)})}/><button className="btn btn-outline-primary w-100 mt-3" disabled={!editable || fixed} onClick={()=>onUpdate({angle:(item.angle+90)%360})}>Rotate 90°</button>
  <hr/><div className="eyebrow">{photoLayout?'ROOM MEASUREMENTS':'CONFIRM THE SCALE'}</div><p className="small muted mt-2">{photoLayout?'Check furniture sizes against your measurements. Room size changes update the review. Reconfirm those dimensions before rebuilding the starting estimate.':'Start with estimated dimensions. Enter a sofa measurement you know to set the scale.'}</p>{sofaWidth!=null&&<NumericField label="Known sofa width (m)" value={sofaWidth} min={1.2} max={3} disabled={!editable} onChange={onCalibrate}/>}<div className="dimension-grid mt-3"><NumericField label="Room width (m)" value={room.width} min={.2} max={20} disabled={!editable} onChange={width=>onRoom({width})}/><NumericField label="Room depth (m)" value={room.depth} min={.2} max={20} disabled={!editable} onChange={depth=>onRoom({depth})}/></div><p className="small muted mt-2 mb-0">Confirm actual sizes and clearances before moving furniture.</p></aside>;
 }
 function Workspace({example}){
@@ -146,8 +146,13 @@ function Workspace({example}){
    setItems(old=>old.map(current=>{
      if (current.id!==id) return current;
      const moved={...current,...patch};
-     if (current.facing && patch.angle!==undefined && patch.angle!==current.angle)
-       moved.facing=directions[(directions.indexOf(current.facing)+1)%4];
+     if (!('facing' in patch) && patch.angle!==undefined && patch.angle!==current.angle) {
+       const front=furnitureFacing(current,old,room);
+       if(front) {
+         const side=directionOf(bearingOf(front.direction)+patch.angle-current.angle);
+         moved.facing=side.endsWith('°') ? parseInt(side,10) : side;
+       }
+     }
      if (moved.facing===undefined) delete moved.facing;
      return clamp(moved,room);
    }));

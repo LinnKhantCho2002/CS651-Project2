@@ -18,7 +18,7 @@ function voiceFieldProblem(label, lines) {
 export function startReview(analysis, room) {
   return {
     analysisId: analysis.id, ...(analysis.photoViews ? {photoViews:analysis.photoViews} : {}),
-    inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement, shape, sizeEstimate, installed}) => ({id, name, ...(sizeEstimate ? {sizeEstimate} : {}), ...(installed !== undefined ? {installed} : {}), ...(shape ? {shape} : {}), observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
+    inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement, shape, sizeEstimate, installed, photoFront}) => ({id, name, ...(photoFront?{photoFront}:{}), ...(sizeEstimate ? {sizeEstimate} : {}), ...(installed !== undefined ? {installed} : {}), ...(shape ? {shape} : {}), observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
     audio: {...analysis.audio},
     geometry: {width: room.width, depth: room.depth, confirmed: false, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: false}},
   };
@@ -83,6 +83,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           return <div className="review-item" key={item.id}>
           <label className="form-label w-100">Furniture {index + 1}<input className="form-control" maxLength={100} value={item.name} onChange={event => editItem(item.id, {name: event.target.value})} /></label>
           <label className="form-label w-100">Placement or size notes<textarea className="form-control" rows={2} maxLength={1000} value={item.observation || ''} onChange={event => editItem(item.id, {observation: event.target.value})} /></label>
+          {item.photoFront && <p className="small">Front toward {item.photoFront.direction} of plan · {item.photoFront.cue}</p>}
           {item.uncertainty && <p className="small muted mb-1">Check: {item.uncertainty}</p>}
           {item.sourcePhotoIds?.length > 0 && <p className="small muted mb-2">Sources: {item.sourcePhotoIds.map(id => [photoNames.get(id) || 'Selected photo', wallByPhoto.has(id) && `facing ${wallByPhoto.get(id)} wall`].filter(Boolean).join(' · ')).join(', ')}</p>}
           {item.shape === 'round' ? <GeometryField label={`Furniture ${index + 1} diameter (m)`} value={diameter}

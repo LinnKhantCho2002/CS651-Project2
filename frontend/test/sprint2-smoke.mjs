@@ -505,7 +505,7 @@ async function run(engine, browserType, options) {
     await button('Move right').click(); await button('Rotate 90°').click();
     await page.getByLabel('Width (m)', {exact: true}).fill('1.75');
     legacySaved = await saveExisting();
-    const legacyEdits = [{...legacyProject.items[0], x: 1.33, width: 1.75, angle: 0}, legacyProject.items[1]];
+    const legacyEdits = [{...legacyProject.items[0], x: 1.33, width: 1.75, angle: 180}, legacyProject.items[1]];
     assert.deepEqual(legacySaved.items, legacyEdits); assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
     await page.reload(); await savedView(); await button('Open Legacy renamed room').click(); await shown('Editing Legacy renamed room.'); await useEditorPlan();
     await valueEquals(page.getByLabel('Width (m)', {exact: true}), '1.75');
@@ -618,7 +618,7 @@ async function run(engine, browserType, options) {
     }
     await button('Apply outline').click();
     const editedPolygon = page.locator('#room-canvas-section [data-item="fixture-desk"] polygon');
-    const tracedPoints = await editedPolygon.getAttribute('points');
+    let tracedPoints = await editedPolygon.getAttribute('points');
     assert.equal(tracedPoints.split(' ').length,trace.length);
     await button('3D view').click();
     await page.getByLabel('Interactive 3D room model').waitFor();
@@ -637,9 +637,14 @@ async function run(engine, browserType, options) {
     await button('Reset view').click();
     await button('2D floor plan').click();
     assert.equal(await editedPolygon.getAttribute('points'),tracedPoints);
+    await page.getByLabel('Rotation (degrees clockwise)').fill('37');
+    await page.getByLabel('Rotation (degrees clockwise)').press('Enter');
+    const rotatedPoints=await editedPolygon.getAttribute('points');
+    assert.notEqual(rotatedPoints,tracedPoints);
+    tracedPoints=rotatedPoints;
     const secondPositions = await canvasPositions();
     const draggedDesk = secondPositions.find(entry=>entry.id==='fixture-desk');
-    assert.equal(after3D,`Position: X ${draggedDesk.x.toFixed(2)} m · Y ${draggedDesk.y.toFixed(2)} m`);
+    assert.equal(await page.locator('.position-readout').innerText(),`Position: X ${draggedDesk.x.toFixed(2)} m · Y ${draggedDesk.y.toFixed(2)} m`);
     await savedView();
     await button('Save plan version').click(); await shown('Saved plan version 2.');
     await shown('This layout was edited after the suggestion.');

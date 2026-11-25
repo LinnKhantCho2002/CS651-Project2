@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {appearance,furnitureStyles} from '../../shared/furniture-appearance.js';
 
-import {directions,furnitureFacing,seatingSizeNotes,seatingAccessNotes} from '../../shared/furniture-facing.js';
+import {directions,bearingOf,furnitureFacing,seatingSizeNotes,seatingAccessNotes} from '../../shared/furniture-facing.js';
 
 function HeightInput({item,onChange}) {
   const [draft,setDraft]=useState(item.height?.toString()??'');
@@ -65,9 +65,14 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
       <option value="">Automatic ({furnitureStyles[appearance({...item,furnitureStyle:undefined}).style][0]})</option>
       {Object.entries(furnitureStyles).map(([key,[label]])=><option key={key} value={key}>{label}</option>)}</select></label>
       <HeightInput item={item} onChange={patch=>onAppearance(item.id,patch)}/>
-      {facing && <label>Facing direction<select aria-label="Facing direction" className="form-select" value={item.facing||''} disabled={fixedIds?.has(item.id)} onChange={event=>onMove(item.id,{facing:event.target.value||undefined})}>
-        <option value="">Automatic</option>{directions.map(side=><option key={side} value={side}>{side[0].toUpperCase()+side.slice(1)} of plan</option>)}</select></label>}</>}</div>
-    {facing && <p className="small mb-1">{facing.source==='estimated'?'Estimated front':'Chosen front'} · {facing.direction} of the floor plan</p>}
+      {facing && <label>Facing direction<select aria-label="Facing direction" className="form-select" value={item.facing??''} disabled={fixedIds?.has(item.id)} onChange={event=>{
+        const side=event.target.value;
+        if(!side) {onMove(item.id,{facing:undefined});return;}
+        const angle=(item.angle + bearingOf(side)-bearingOf(facing.direction)+360)%360;
+        onMove(item.id,item.angle%90 ? {angle,facing:side} : {facing:side});
+      }}>
+        <option value="">Automatic</option>{typeof item.facing==='number' && <option value={item.facing}>{item.facing}° clockwise from top</option>}{directions.map(side=><option key={side} value={side}>{side[0].toUpperCase()+side.slice(1)} of plan</option>)}</select></label>}</>}</div>
+    {facing && <p className="small mb-1">{({'estimated':'Estimated front','chosen':'Chosen front','photo estimate':'Front estimated from photos','requested target':'Requested facing'})[facing.source]} · {facing.direction.endsWith('°') ? facing.direction+' clockwise from the top' : facing.direction+' of the floor plan'}{facing.source==='requested target' && ' · '+items.find(other=>other.id===item.faceTargetId)?.name}</p>}
 
     <p className="small muted mb-0">{item.name} · {furnitureStyles[form.style][0]} · {form.height} m {item.height==null?'default model height':'entered height'}.</p>
   </section>;

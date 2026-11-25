@@ -390,3 +390,50 @@ test('fitting a new layout leaves access in front of seating where a nearby plac
   assert.deepEqual(seatingAccessNotes(fitted,draft.room),[]);
   assert.deepEqual(fitted[0],draft.items[0]);
 });
+
+test('a diagonal facing request rotates the footprint toward the specified TV and survives apply and reload',async()=>{
+  const {fitSuggestedLayout}=await import('../../backend/src/services/fit-suggested-layout.js');
+  const {bearingOf,furnitureFacing,targetBearing}=await import('../../shared/furniture-facing.js');
+  const {footprintsOverlap}=await import('../../shared/layout-geometry.js');
+  const {projectSchema}=await import('../../backend/src/schemas.js');
+  const source=review([['seat','Sofa',1.6,.65],['tv','Television',.9,.25],['table','Coffee table',.7,.45]].map(
+    ([id,name,width,depth])=>entry({id,name,placement:null,dimensions:{width,depth,confirmed:true}})));
+  source.audio.goals=['Face the sofa toward the television'];
+  const draft={...buildRoomLayout(source),review:source};
+  const positions=[{x:1,y:1,faceTargetId:'tv'},{x:4.4,y:2.7},{x:.2,y:.4}];
+  const fitted=fitSuggestedLayout(draft,draft.items.map((item,index)=>({...item,...positions[index]})));
+  const [seat,tv]=fitted;
+  assert.ok(seat.angle%90);
+  const front=furnitureFacing(seat,fitted,draft.room);
+  assert.equal(front.source,'requested target');
+  assert.ok(Math.abs(bearingOf(front.direction)-targetBearing(seat,tv))<=1);
+  assert.deepEqual(checkRoomLayout(fitted,draft.room,draft.layout.door),[]);
+  assert.deepEqual(validateSuggestion(draft,fitted),fitted);
+  const saved=projectSchema.parse({name:'TV room',...draft,items:fitted});
+  assert.deepEqual(readProject({...saved,id:'p'}).items,fitted);
+  assert.throws(()=>validateSuggestion(draft,fitted.map(i=>({...i,faceTargetId:'unknown'}))));
+  const bar={x:0,y:0,width:2,depth:.2,angle:45};
+  assert.equal(footprintsOverlap(bar,{x:0,y:1.35,width:.1,depth:.1}),false);
+  assert.equal(footprintsOverlap(bar,{x:.7,y:.7,width:.1,depth:.1}),true);
+});
+
+test('a visible photo front takes precedence over a nearby table and follows the mesh rotation',async()=>{
+  const {furnitureFacing}=await import('../../shared/furniture-facing.js');
+  const {furnitureModel}=await import('../src/furniture-model.js');
+  const {Raycaster,Vector3}=await import('three');
+  const source=review([entry({id:'s',name:'Armchair',placement:{x:.3,y:.3,width:.2,depth:.2,angle:90},
+    photoFront:{direction:'top',cue:'Seat opens away from the backrest',sourcePhotoIds:['p']}})]);
+  const draft=buildRoomLayout(source);
+  const [chair]=draft.items;
+  assert.deepEqual(furnitureFacing(chair,[chair],draft.room),{direction:'top',source:'photo estimate'});
+  const rotated={...chair,angle:135};
+  const front=furnitureFacing(rotated,[rotated],draft.room);
+  assert.deepEqual(front,{direction:'45°',source:'photo estimate'});
+  const model=furnitureModel(rotated,front.direction);
+  model.updateMatrixWorld(true);
+  const box=footprint(rotated);
+  const height=sign=>new Raycaster(new Vector3(rotated.x+box.width/2+sign*.44*chair.width/Math.SQRT2,3,
+    rotated.y+box.depth/2-sign*.44*chair.width/Math.SQRT2),new Vector3(0,-1,0)).intersectObject(model,true)[0]?.point.y;
+  // The backrest and seat front map to opposite ends of the same saved footprint.
+  assert.ok(height(-1)>height(1)+.15);
+});

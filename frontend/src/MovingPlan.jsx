@@ -40,7 +40,7 @@ export function MovingPlan({version, renderLayout}) {
     {validation.warnings.map(w=><p key={w}>{w}</p>)}
     {project.review?.inventory.filter(i=>!i.dimensions?.confirmed).map(i=><div key={i.id}>Measure {i.name} to confirm its footprint.</div>)}
     <h2>{from?'Moving checklist':'Saved furniture positions'}</h2>
-    {steps.length?<ol>{steps.map(({item:i,temporary})=>temporary?<li key={i.id+'-stage'}>Move {i.name} to a temporary clear space before placing the next piece.</li>:<li key={i.id}><strong>{i.name}</strong> · X {i.x.toFixed(2)} m, Y {i.y.toFixed(2)} m · {i.angle}° · {i.width} × {i.depth} m</li>)}</ol>:<p>Keep all furniture at its starting position.</p>}
+    {steps.length?<ol>{steps.map(({item:i,temporary})=>temporary?<li key={i.id+'-stage'}>Move {i.name} to a temporary clear space before placing the next piece.</li>:<li key={i.id}><strong>{i.name}</strong> · X {i.x.toFixed(2)} m, Y {i.y.toFixed(2)} m · {i.angle}°{furnitureFacing(i,project.items,project.room) && ' · faces '+furnitureFacing(i,project.items,project.room).direction} · {i.width} × {i.depth} m</li>)}</ol>:<p>Keep all furniture at its starting position.</p>}
     {version.recommendation?.unmetGoals?.length>0&&<><h2>Unresolved goals</h2><ul>{version.recommendation.unmetGoals.map(g=><li key={g}>{g}</li>)}</ul></>}
   </section>,document.body);
 }

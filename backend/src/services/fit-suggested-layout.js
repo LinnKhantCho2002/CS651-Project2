@@ -1,7 +1,7 @@
-import {seatApproach} from '../../../shared/furniture-facing.js';
+import {seatApproach,bearingOf,furnitureFacing,targetBearing,seatingAccessNotes} from '../../../shared/furniture-facing.js';
 import {appearance} from '../../../shared/furniture-appearance.js';
 import {staysInSuggestion} from '../../../shared/photo-evidence.js';
-import {footprint, footprintsOverlap, round} from '../../../shared/layout-geometry.js';
+import {footprint, footprintsOverlap, round,normalizeAngle,checkRoomLayout} from '../../../shared/layout-geometry.js';
 import {proposedItems, validateSuggestion} from '../../../shared/layout-suggestions.js';
 
 // Include the intended position, both walls, and places flush with a blocker.
@@ -17,7 +17,8 @@ function axisPositions(target, limit, extent, blockers, axis, size) {
 }
 
 function nearestFit(item, room, occupied, approaches, proposed) {
-  for (const angle of [item.angle, 90 - item.angle]) {
+  let fallback=null;
+  for (const angle of item.facing != null ? [item.angle] : [item.angle,(item.angle+90)%360,(item.angle+270)%360,(item.angle+180)%360]) {
     const oriented = {...item, angle};
     const {width, depth} = footprint(oriented);
     if (width > room.width || depth > room.depth) continue;
@@ -27,7 +28,6 @@ function nearestFit(item, room, occupied, approaches, proposed) {
     const candidates = xs.flatMap(x => ys.map(y => ({x, y, distance: (x-item.x)**2 + (y-item.y)**2})));
     candidates.sort((a,b) => a.distance - b.distance);
     let closest=null;
-    const approach=seatApproach(oriented,proposed,room);
     const isRug=appearance(item).style==='rug';
     for (const {x, y, distance} of candidates) {
       // Prefer a clear seating edge if it needs only a small local adjustment.
@@ -36,15 +36,17 @@ function nearestFit(item, room, occupied, approaches, proposed) {
       if (occupied.some(blocker=>footprintsOverlap(position,blocker))) continue;
       closest ??= {position,distance:Math.sqrt(distance)};
       if (!isRug && approaches.some(space=>footprintsOverlap(position,space))) continue;
-      if (approach) {
-        const space={...approach.space,x:approach.space.x+x-item.x,y:approach.space.y+y-item.y};
-        if (space.x<0 || space.y<0 || space.x+space.width>room.width || space.y+space.depth>room.depth ||
+      const space=seatApproach(position,proposed,room)?.space;
+      if (space) {
+        const extent=footprint(space);
+        if (space.x<-.001 || space.y<-.001 || space.x+extent.width>room.width+.001 || space.y+extent.depth>room.depth+.001 ||
           occupied.some(other=>other.id && appearance(other).style!=='rug' && footprintsOverlap(space,other))) continue;
       }
       return position;
     }
-    if (closest) return closest.position;
+    fallback ??= closest?.position;
   }
+  if (fallback) return fallback;
   throw new Error('A clear arrangement could not be found. Check furniture sizes and doorway clearance, then try again.');
 }
 
@@ -62,5 +64,30 @@ export function fitSuggestedLayout(draft, placements) {
     const approach=seatApproach(placed,proposed,draft.room);
     if (approach) approaches.push(approach.space);
   }
-  return validateSuggestion(draft, occupied.slice(1));
+  const items=occupied.slice(1);
+  // Refine the angle after fitting: a target's final center can differ from
+  // the model proposal. Keep the center and test the actual rotated perimeter.
+  for(const [index,item] of items.entries()) {
+    const target=items.find(other=>other.id===item.faceTargetId);
+    if(!target || fixedIds.has(item.id) || item.facing!=null) continue;
+    const front=furnitureFacing(item,items,draft.room);
+    if(!front) continue;
+    const desired=targetBearing(item,target);
+    const correction=normalizeAngle(desired-bearingOf(front.direction)+180)-180;
+    const before=footprint(item);
+    for(const offset of [0,-5,5,-10,10,-15,15]) {
+      if(Math.abs(offset)>=Math.abs(correction)) break;
+      const rotated={...item,angle:normalizeAngle(item.angle+correction+offset)};
+      const after=footprint(rotated);
+      rotated.x=round(item.x+(before.width-after.width)/2);
+      rotated.y=round(item.y+(before.depth-after.depth)/2);
+      if(rotated.x<0 || rotated.y<0) continue;
+      const trial=items.with(index,rotated);
+      if(checkRoomLayout(trial,draft.room,draft.review.geometry.door).length) continue;
+      if(seatApproach(rotated,trial,draft.room) && seatingAccessNotes(trial,draft.room).length>seatingAccessNotes(items,draft.room).length) continue;
+      items[index]=rotated;
+      break;
+    }
+  }
+  return validateSuggestion(draft, items);
 }

@@ -18,7 +18,9 @@ const placement = z.strictObject({x: unit, y: unit, width: z.number().positive()
 const shape = z.enum(['round', 'rectangle']);
 const spanFields = {width:z.number().positive().max(1), depth:z.number().positive().max(1)};
 const sizeEstimate = z.strictObject({...spanFields,sourcePhotoIds:z.array(sourceId).min(2).max(3)});
-const observedItem = z.strictObject({id: identifier, name: text(120), installed:z.boolean().optional(), sizeEstimate:sizeEstimate.optional(), shape: shape.optional(), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
+const side=z.enum(['top','right','bottom','left']);
+const photoFront=z.strictObject({direction:side,cue:z.string().trim().min(1).max(240),sourcePhotoIds:z.array(sourceId).min(1).max(3)});
+const observedItem = z.strictObject({id: identifier, name: text(120), installed:z.boolean().optional(), photoFront:photoFront.optional(), sizeEstimate:sizeEstimate.optional(), shape: shape.optional(), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
 // Model observations and user measurements have distinct validation boundaries.
 export const inventorySchema = z.array(observedItem).max(100);
 const reviewedInventory = z.array(observedItem.extend({
@@ -27,12 +29,14 @@ const reviewedInventory = z.array(observedItem.extend({
   fixed: z.literal(true).optional(),
   customFootprint: z.strictObject({outline: outline.refine(validOutline), width:z.number().positive().max(20), depth:z.number().positive().max(20)}).optional(),
   diameter: z.number().positive().max(20).optional(), dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
+  .refine(item => !item.photoFront || item.photoFront.sourcePhotoIds.every(id=>item.sourcePhotoIds.includes(id)))
   .refine(item => !item.sizeEstimate || (new Set(item.sizeEstimate.sourcePhotoIds).size === item.sizeEstimate.sourcePhotoIds.length &&
     item.sizeEstimate.sourcePhotoIds.every(id => item.sourcePhotoIds.includes(id))))
   .refine(item => item.placement?.outline === undefined || validOutline(item.placement.outline))).max(100);
 export const photoSchema = z.strictObject({furniture: inventorySchema, uncertainties: lines});
 // Per-view evidence is reduced on the server before creating a saved estimate.
-export const photoEvidenceSchema = photoSchema.extend({furniture:z.array(observedItem.omit({sizeEstimate:true}).extend({
+export const photoEvidenceSchema = photoSchema.extend({furniture:z.array(observedItem.omit({sizeEstimate:true,photoFront:true}).extend({
+  frontViews:z.array(z.strictObject({photoId:sourceId,direction:side,cue:z.string().trim().min(1).max(240)})).max(3).optional(),
   viewSpans:z.array(z.strictObject({photoId:sourceId,...spanFields})).max(3).optional()
 })).max(100)});
 export const audioSchema = z.strictObject({transcript: text(12000), goals: lines, retain: lines, changes: lines, priorities: lines, measurements: lines});
@@ -42,8 +46,8 @@ const wallWindow = z.strictObject({wall:z.enum(['top','right','bottom','left']),
 const geometry = z.strictObject({windows:z.array(wallWindow).max(12).optional(), width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
 const room = z.strictObject({width: dimension, depth: dimension});
 const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance,
-  width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.union([z.literal(0), z.literal(90)]),
-  facing:z.enum(['top','right','bottom','left']).optional(),
+  width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.number().int().min(0).max(359),
+  facing:z.union([side,z.number().int().min(0).max(359)]).optional(), photoFacing:side.optional(), faceTargetId:identifier.optional(),
   height: z.number().min(.01).max(20).optional(), furnitureStyle:z.enum(Object.keys(furnitureStyles)).optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i), shape: shape.optional(), outline: outline.refine(validOutline).optional()}).refine(validItemShape)).min(1).max(100);
 const layout = z.strictObject({source: z.literal('photo-estimate'), analysisId: identifier,

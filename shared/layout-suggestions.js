@@ -1,7 +1,7 @@
 import {staysInSuggestion} from './photo-evidence.js';
 import {anchorProblem, atAnchor} from './starting-position.js';
 import {floorPlanItem} from './furniture-appearance.js';
-import {checkRoomLayout, validRoom, validDoor, round} from './layout-geometry.js';
+import {checkRoomLayout, validAngle, validRoom, validDoor, round} from './layout-geometry.js';
 import {reviewedFootprint, sameOutline} from './reviewed-footprints.js';
 
 // This signature is a local change detector, never an authorization token.
@@ -35,7 +35,7 @@ export function planningProblem(draft) {
   if (fixed.length === items.length) return 'All furniture is fixed. Release a piece to explore another layout.';
   return '';
 }
-// Only positions and right-angle orientation may come from the planner.
+// The planner can change a pose and reference another inventory item as its target.
 // Identity, physical sizes, names, colors, room and doorway are immutable.
 export function proposedItems(draft, placements) {
   const problem = planningProblem(draft); if (problem) throw new Error(problem);
@@ -43,8 +43,13 @@ export function proposedItems(draft, placements) {
       new Set(placements.map(item => item.id)).size !== placements.length) throw new Error('The suggestion must retain every furniture item exactly once.');
   return draft.items.map(item => {
     const placement = placements.find(other => other.id === item.id);
-    if (!placement || !['x', 'y'].every(key => Number.isFinite(placement[key]) && placement[key] >= 0 && placement[key] <= 20) || ![0, 90].includes(placement.angle)) throw new Error('The suggestion contains invalid furniture positions.');
-    return {...item, x: round(placement.x), y: round(placement.y), angle: placement.angle};
+    if (!placement || !['x', 'y'].every(key => Number.isFinite(placement[key]) && placement[key] >= 0 && placement[key] <= 20) || !validAngle(placement.angle)) throw new Error('The suggestion contains invalid furniture positions.');
+    const fixed=staysInSuggestion(draft.review.inventory.find(entry=>entry.id===item.id));
+    const target=placement.faceTargetId;
+    if (target && (target===item.id || !draft.items.some(other=>other.id===target))) throw new Error('The facing target must be another piece in this room.');
+    const {faceTargetId:previous,...original}=item;
+    const facingTarget=fixed ? previous : target;
+    return {...original, ...(facingTarget ? {faceTargetId:facingTarget} : {}), x: round(placement.x), y: round(placement.y), angle: !fixed && item.facing != null ? item.angle : placement.angle};
   });
 }
 export function validateSuggestion(draft, placements) {

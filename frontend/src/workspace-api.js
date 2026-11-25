@@ -1,3 +1,4 @@
+import {validAngle} from '../../shared/layout-geometry.js';
 import {furnitureStyles,keepAppearance} from '../../shared/furniture-appearance.js';
 import {track} from './telemetry.js';
 import {apiRequest} from './auth.jsx';
@@ -30,6 +31,9 @@ function readInventory(items) {
     ids.add(item.id);
     const {id, name, observation, sourcePhotoIds, uncertainty, placement, dimensions} = item;
     if ((item.anchor !== undefined && !validAnchor(item.anchor)) || (item.fixed !== undefined && (item.fixed !== true || !item.anchor))) throw invalid();
+    const front=item.photoFront;
+    if (front !== undefined && (!object(front) || !['top','right','bottom','left'].includes(front.direction) || !text(front.cue) || !front.cue.trim() ||
+        !Array.isArray(front.sourcePhotoIds) || !front.sourcePhotoIds.length || front.sourcePhotoIds.length>3 || !front.sourcePhotoIds.every(id=>sourcePhotoIds.includes(id)))) throw invalid();
     const estimate = item.sizeEstimate;
     if (estimate !== undefined && (!object(estimate) || ![estimate.width,estimate.depth].every(n=>number(n) && n>0 && n<=1)
         || !Array.isArray(estimate.sourcePhotoIds) || estimate.sourcePhotoIds.length<2 || estimate.sourcePhotoIds.length>3
@@ -41,7 +45,7 @@ function readInventory(items) {
     if (!knownShape(item.shape) || (item.diameter !== undefined && !(number(item.diameter) && item.diameter > 0 && item.diameter <= 20))) throw invalid();
     if (placement != null && !validPlacement(placement)) throw invalid();
     if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
-    return {id, name, observation, ...(estimate ? {sizeEstimate:structuredClone(estimate)} : {}), ...(item.installed !== undefined ? {installed:item.installed} : {}), ...(item.allowRelocation ? {allowRelocation:true} : {}), ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
+    return {id, name, observation, ...(front ? {photoFront:structuredClone(front)} : {}), ...(estimate ? {sizeEstimate:structuredClone(estimate)} : {}), ...(item.installed !== undefined ? {installed:item.installed} : {}), ...(item.allowRelocation ? {allowRelocation:true} : {}), ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
       placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle,
         ...(placement.outline ? {outline: placement.outline.map(({x, y}) => ({x, y}))} : {})} : null,
       ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};
@@ -87,13 +91,15 @@ function readLayoutItems(items) {
         !['x', 'y', 'width', 'depth', 'angle'].every(key => number(item[key])) ||
         item.width <= 0 || item.depth <= 0 || item.width > 20 || item.depth > 20 ||
         (item.height !== undefined && (!number(item.height) || item.height < .01 || item.height > 20)) ||
-        (item.facing !== undefined && !['top','right','bottom','left'].includes(item.facing)) ||
+        (item.facing !== undefined && !['top','right','bottom','left'].includes(item.facing) && !validAngle(item.facing)) ||
+        (item.photoFacing !== undefined && !['top','right','bottom','left'].includes(item.photoFacing)) ||
+        (item.faceTargetId !== undefined && (!text(item.faceTargetId) || !item.faceTargetId || item.faceTargetId===item.id)) ||
         (item.furnitureStyle !== undefined && !Object.hasOwn(furnitureStyles,item.furnitureStyle)) ||
-        item.x < 0 || item.y < 0 || ![0, 90].includes(item.angle) ||
+        item.x < 0 || item.y < 0 || !validAngle(item.angle) ||
         !validItemShape(item) || !/^#[0-9a-f]{6}$/i.test(item.color || '') || (item.outline !== undefined && !validOutline(item.outline))) throw invalid();
     ids.add(item.id);
     const {id, name, x, y, width, depth, angle, color} = item;
-    return {...keepAppearance({id, name, x, y, width, depth, angle, color},item), ...(item.shape ? {shape:item.shape} : {}), ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
+    return {...keepAppearance({id, name, x, y, width, depth, angle, color,...(item.photoFacing?{photoFacing:item.photoFacing}:{}),...(item.faceTargetId?{faceTargetId:item.faceTargetId}:{})},item), ...(item.shape ? {shape:item.shape} : {}), ...(item.outline ? {outline: item.outline.map(({x, y}) => ({x, y}))} : {})};
   });
 }
 export function readProject(value) {

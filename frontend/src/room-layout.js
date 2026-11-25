@@ -3,6 +3,7 @@
 import {round, footprint, footprintsOverlap, clampItem, validRoom, validDoor, validWindows} from '../../shared/layout-geometry.js';
 import {photoPlacement, reviewedFootprint} from '../../shared/reviewed-footprints.js';
 export {round, footprint, overlaps, clampItem, validPlacement, validRoom, validDoor, checkRoomLayout} from '../../shared/layout-geometry.js';
+import {bearingOf,directionOf} from '../../shared/furniture-facing.js';
 import {anchorProblem} from '../../shared/starting-position.js';
 const palette = ['#7b9277', '#cfac89', '#b3835c', '#a5af98', '#c5ac8b', '#a9bec0', '#c9acb6'];
 export function layoutProblem(review) {
@@ -23,7 +24,7 @@ export function layoutProblem(review) {
 }
 export function layoutSignature(review) {
   if (!review) return '';
-  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate}) => ({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate}))});
+  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate, photoFront}) => ({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate, photoFront}))});
 }
 export function buildRoomLayout(review) {
   const problem = layoutProblem(review); if (problem) throw new Error(problem);
@@ -33,6 +34,7 @@ export function buildRoomLayout(review) {
   for (const entry of ordered) {
     const index = review.inventory.indexOf(entry), p = photoPlacement(entry);
     let item = {id: entry.id, name: entry.name.trim(), x: p ? p.x * width : 0, y: p ? p.y * depth : 0,
+      ...(entry.photoFront ? {photoFacing:directionOf(bearingOf(entry.photoFront.direction)-(p?.angle || 0))} : {}),
       ...structuredClone(reviewedFootprint(entry, room)), angle: p?.angle || 0, color: palette[index % palette.length]};
     if (entry.anchor) {
       const {x, y, angle} = entry.anchor;
