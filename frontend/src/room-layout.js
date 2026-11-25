@@ -1,6 +1,6 @@
 // Geometry is intentionally independent of React and the model. Photo placement
 // is a provisional footprint in one shared, top-down rectangular room frame.
-import {round, footprint, footprintsOverlap, clampItem, validRoom, validDoor, validWindows} from '../../shared/layout-geometry.js';
+import {round, footprint, placementConflict, clampItem, validRoom, validDoor, validWindows} from '../../shared/layout-geometry.js';
 import {photoPlacement, reviewedFootprint} from '../../shared/reviewed-footprints.js';
 export {round, footprint, overlaps, clampItem, validPlacement, validRoom, validDoor, checkRoomLayout} from '../../shared/layout-geometry.js';
 import {bearingOf,directionOf} from '../../shared/furniture-facing.js';
@@ -24,7 +24,7 @@ export function layoutProblem(review) {
 }
 export function layoutSignature(review) {
   if (!review) return '';
-  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate, photoFront}) => ({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate, photoFront}))});
+  return JSON.stringify({analysisId: review.analysisId, geometry: review.geometry, inventory: review.inventory.map(({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate, photoFront, measuredAxes}) => ({id, name, placement, dimensions, shape, diameter, customFootprint, anchor, fixed, sizeEstimate, photoFront, measuredAxes}))});
 }
 export function buildRoomLayout(review) {
   const problem = layoutProblem(review); if (problem) throw new Error(problem);
@@ -43,7 +43,7 @@ export function buildRoomLayout(review) {
       const box = footprint(item); let found = false;
       for (let row = 0; row <= 20 && !found; row++) for (let col = 0; col <= 20 && !found; col++) {
         const candidate = {...item, x: round(col * Math.max(0, width - box.width) / 20), y: round(row * Math.max(0, depth - box.depth) / 20)};
-        if (box.width <= width && box.depth <= depth && !footprintsOverlap(candidate, door) && !items.some(other => footprintsOverlap(candidate, other))) {item = candidate; found = true;}
+        if (box.width <= width && box.depth <= depth && !placementConflict(candidate, door) && !items.some(other => placementConflict(candidate, other))) {item = candidate; found = true;}
       }
     }
     // Never shrink furniture or silently discard a conflict to manufacture fit.

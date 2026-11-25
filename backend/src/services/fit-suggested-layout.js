@@ -1,8 +1,9 @@
+import {checkDesk} from '../../../shared/desk-access.js';
 import {fitFacingTarget} from './fit-facing-target.js';
-import {seatApproach} from '../../../shared/furniture-facing.js';
+import {seatApproach,seatingAccessNotes} from '../../../shared/furniture-facing.js';
 import {appearance} from '../../../shared/furniture-appearance.js';
 import {staysInSuggestion} from '../../../shared/photo-evidence.js';
-import {footprint, footprintsOverlap, round} from '../../../shared/layout-geometry.js';
+import {footprint, placementConflict, round} from '../../../shared/layout-geometry.js';
 import {proposedItems, validateSuggestion} from '../../../shared/layout-suggestions.js';
 
 // Include the intended position, both walls, and places flush with a blocker.
@@ -34,14 +35,14 @@ function nearestFit(item, room, occupied, approaches, proposed) {
       // Prefer a clear seating edge if it needs only a small local adjustment.
       if (closest && Math.sqrt(distance)>closest.distance+.6) break;
       const position = {...oriented, x, y};
-      if (occupied.some(blocker=>footprintsOverlap(position,blocker))) continue;
+      if (occupied.some(blocker=>placementConflict(position,blocker))) continue;
       closest ??= {position,distance:Math.sqrt(distance)};
-      if (!isRug && approaches.some(space=>footprintsOverlap(position,space))) continue;
+      if (!isRug && approaches.some(space=>placementConflict(position,space))) continue;
       const space=seatApproach(position,proposed,room)?.space;
       if (space) {
         const extent=footprint(space);
         if (space.x<-.001 || space.y<-.001 || space.x+extent.width>room.width+.001 || space.y+extent.depth>room.depth+.001 ||
-          occupied.some(other=>other.id && appearance(other).style!=='rug' && footprintsOverlap(space,other))) continue;
+          occupied.some(other=>other.id && appearance(other).style!=='rug' && placementConflict(space,other))) continue;
       }
       return position;
     }
@@ -65,6 +66,40 @@ function fitNeighbors(trial,locked,room,door) {
     }
   } catch {return null;}
   return trial.map(other=>occupied.find(entry=>entry.id===other.id));
+}
+
+// Try the four working edges, keeping the rest of the checked layout in place.
+function fitDeskChairs(items,room,door,locked) {
+  const desks=items.filter(item=>appearance(item).style==='desk');
+  for(const desk of desks) {
+    const initial=checkDesk(items,room,door,desk.id),chair=initial.chair;
+    if(!chair || initial.usable || locked.has(chair.id))continue;
+    const frame=footprint(desk),candidates=[];
+    for(const angle of chair.facing!=null?[chair.angle]:[chair.angle,(chair.angle+90)%360]) {
+      const size=footprint({...chair,angle});
+      for(const fraction of [.5,.3,.7]) {
+        const x=desk.x+frame.width*fraction-size.width/2,y=desk.y+frame.depth*fraction-size.depth/2;
+        for(const [left,top] of [[x,desk.y+frame.depth+.08],[x,desk.y-size.depth-.08],[desk.x+frame.width+.08,y],[desk.x-size.width-.08,y]]) {
+          if(left<0 || top<0 || left+size.width>room.width || top+size.depth>room.depth)continue;
+          const pose={...chair,x:round(left),y:round(top),angle};
+          if(placementConflict(pose,door)||items.some(i=>i!==chair&&placementConflict(pose,i)))continue;
+          candidates.push(pose);
+        }
+      }
+    }
+    const distance=pose=>Math.hypot(pose.x-chair.x,pose.y-chair.y);
+    candidates.sort((a,b)=>distance(a)-distance(b));
+    const seatWarnings=new Set(seatingAccessNotes(items,room));
+    const otherClear=desks.filter(other=>other!==desk && checkDesk(items,room,door,other.id).usable);
+    for(const candidate of candidates) {
+      const trial=items.map(item=>item===chair?candidate:item);
+      if(!checkDesk(trial,room,door,desk.id).usable || otherClear.some(other=>!checkDesk(trial,room,door,other.id).usable))continue;
+      if(seatingAccessNotes(trial,room).some(note=>!seatWarnings.has(note)))continue;
+      items=trial;
+      break;
+    }
+  }
+  return items;
 }
 
 export function fitSuggestedLayout(draft, placements) {
@@ -91,5 +126,5 @@ export function fitSuggestedLayout(draft, placements) {
     locked.add(items[index].id);
     locked.add(target);
   }
-  return validateSuggestion(draft, items);
+  return validateSuggestion(draft,fitDeskChairs(items,draft.room,draft.review.geometry.door,locked));
 }

@@ -1,5 +1,6 @@
 import {LayoutNotes, furnitureNames} from './LayoutNotes.jsx';
 import React, {useEffect, useRef, useState} from 'react';
+import {DeskAccess} from './DeskAccess.jsx';
 import {workspaceApi} from './workspace-api.js';
 import {reportFailure} from './telemetry.js';
 import {seatingAccessNotes} from '../../shared/furniture-facing.js';
@@ -48,6 +49,7 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
         <section><h4>Before this suggestion</h4>{renderLayout(plan.beforeItems, plan.room, plan.door, 'Layout before suggestion',plan.windows,selected,setSelected)}</section>
         <section><h4>Suggested layout</h4>{renderLayout(plan.items, plan.room, plan.door, 'Suggested top-down room plan',plan.windows,selected,setSelected)}</section>
       </div>
+      <DeskAccess items={plan.items} room={plan.room} door={plan.door} inventory={draft.review?.inventory}/>
       <label>Inspect furniture<select className="form-select" value={selected||''} onChange={e=>setSelected(e.target.value)}><option value="">Choose an item</option>{plan.items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
       {selected&&<p>{furnitureNames(plan.items)(plan.changes.find(c=>c.itemId===selected)?.reason || '')}</p>}
       {!!plan.goals.length && <><h4>Goals considered</h4><ul>{plan.goals.map((goal, i) => <li key={i}>{goal}</li>)}</ul></>}

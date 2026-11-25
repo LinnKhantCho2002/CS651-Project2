@@ -31,6 +31,8 @@ function readInventory(items) {
     ids.add(item.id);
     const {id, name, observation, sourcePhotoIds, uncertainty, placement, dimensions} = item;
     if ((item.anchor !== undefined && !validAnchor(item.anchor)) || (item.fixed !== undefined && (item.fixed !== true || !item.anchor))) throw invalid();
+    const axes=item.measuredAxes;
+    if(axes!==undefined && (!object(axes)||!Object.entries(axes).every(([axis,n])=>['width','depth'].includes(axis)&&number(n)&&n>0&&n<=20)))throw invalid();
     const front=item.photoFront;
     if (front !== undefined && (!object(front) || !['top','right','bottom','left'].includes(front.direction) || !text(front.cue) || !front.cue.trim() ||
         !Array.isArray(front.sourcePhotoIds) || !front.sourcePhotoIds.length || front.sourcePhotoIds.length>3 || !front.sourcePhotoIds.every(id=>sourcePhotoIds.includes(id)))) throw invalid();
@@ -45,7 +47,7 @@ function readInventory(items) {
     if (!knownShape(item.shape) || (item.diameter !== undefined && !(number(item.diameter) && item.diameter > 0 && item.diameter <= 20))) throw invalid();
     if (placement != null && !validPlacement(placement)) throw invalid();
     if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
-    return {id, name, observation, ...(front ? {photoFront:structuredClone(front)} : {}), ...(estimate ? {sizeEstimate:structuredClone(estimate)} : {}), ...(item.installed !== undefined ? {installed:item.installed} : {}), ...(item.allowRelocation ? {allowRelocation:true} : {}), ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
+    return {id, name, observation, ...(axes?{measuredAxes:{...axes}}:{}), ...(front ? {photoFront:structuredClone(front)} : {}), ...(estimate ? {sizeEstimate:structuredClone(estimate)} : {}), ...(item.installed !== undefined ? {installed:item.installed} : {}), ...(item.allowRelocation ? {allowRelocation:true} : {}), ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
       placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle,
         ...(placement.outline ? {outline: placement.outline.map(({x, y}) => ({x, y}))} : {})} : null,
       ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};

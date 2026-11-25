@@ -1,3 +1,4 @@
+import {appearance} from './furniture-appearance.js';
 import polygonClipping from 'polygon-clipping';
 
 // One geometry boundary for the server, editor and suggested layouts.
@@ -98,6 +99,11 @@ export function footprintsOverlap(left, right) {
   const ring = item => [footprintVertices(item).map(([x, y]) => [item.x + x, item.y + y])];
   return polygonClipping.intersection(ring(left), ring(right)).length > 0;
 }
+// Rugs may sit under furniture. Keep perimeter and doorway checks independent.
+export function placementConflict(a,b) {
+  if(a.id && b.id && (appearance(a).style==='rug' || appearance(b).style==='rug')) return false;
+  return footprintsOverlap(a,b);
+}
 export function clampItem(item, room) {
   const box = footprint(item);
   return {...item, x: round(Math.max(0, Math.min(room.width - box.width, item.x))), y: round(Math.max(0, Math.min(room.depth - box.depth, item.y)))};
@@ -115,7 +121,7 @@ export function validDoor(door, room) {
 }
 export function checkRoomLayout(items, room, door = null) {
   const boxes = items.map(item => ({...item, ...footprint(item)})), warnings = [];
-  for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) if (footprintsOverlap(items[a], items[b])) warnings.push(`${items[a].name} overlaps ${items[b].name.toLowerCase()}.`);
+  for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) if (placementConflict(items[a], items[b])) warnings.push(`${items[a].name} overlaps ${items[b].name.toLowerCase()}.`);
   for (const [index, box] of boxes.entries()) {
     if (box.x < -.005 || box.y < -.005 || box.x + box.width > room.width + .005 || box.y + box.depth > room.depth + .005) warnings.push(`${box.name} extends beyond the room. Check its size and position.`);
     if (door && footprintsOverlap(items[index], door)) warnings.push(`${box.name} overlaps the confirmed doorway area.`);

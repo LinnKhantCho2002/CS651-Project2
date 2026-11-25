@@ -17,6 +17,12 @@ export function appearance(item) {
 }
 
 export function floorPlanItem({furnitureStyle, height, ...item}) {return item;}
+// A corrected category can change rug collisions, seating fronts and desk access.
+export function planningItem(item) {
+  const geometry=floorPlanItem(item);
+  return item.furnitureStyle && item.furnitureStyle!==appearance(geometry).style
+    ? {...geometry,furnitureStyle:item.furnitureStyle} : geometry;
+}
 export function keepAppearance(item, from) {
   const {facing,...geometry}=floorPlanItem(item);
   return {...geometry, ...(from?.facing != null ? {facing:from.facing} : {}), ...(from?.height != null ? {height:from.height} : {}),

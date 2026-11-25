@@ -258,12 +258,13 @@ test('two tables can have different outlines across build, read and planning', (
   assert.throws(()=>readProject(invalid));
 });
 
-test('3D display edits preserve the floor-plan suggestion and the saved contour', async () => {
+test('height preserves the suggestion, category changes invalidate it, and both preserve the contour', async () => {
   const {furnitureModel}=await import('../src/furniture-model.js');
   const {Box3,Vector3,Raycaster}=await import('three');
   const r=review(), draft={...buildRoomLayout(r),review:r};
   const original=draft.items[0], prop={...original,height:1.04,furnitureStyle:'table'};
-  assert.equal(suggestionSignature(draft),suggestionSignature({...draft,items:[prop]}));
+  assert.equal(suggestionSignature(draft),suggestionSignature({...draft,items:[{...original,height:1.04}]}));
+  assert.notEqual(suggestionSignature(draft),suggestionSignature({...draft,items:[prop]}));
   const group=furnitureModel(prop);
   group.updateMatrixWorld(true);
   const bounds=new Box3().setFromObject(group);
@@ -459,4 +460,55 @@ test('a tight seating group can face its table while retaining the window desk, 
   const [seat,table]=result;
   assert.ok(Math.abs(bearingOf(furnitureFacing(seat,result,draft.room).direction)-targetBearing(seat,table))<=2);
   for(const id of ['b','d']) assert.deepEqual(result.find(i=>i.id===id),draft.items.find(i=>i.id===id));
+});
+
+test('rug layering preserves solid, doorway and boundary conflicts',()=>{
+  const room={width:5,depth:4},door={x:0,y:3,width:1,depth:1};
+  const rug={id:'woven',name:'Floor covering',furnitureStyle:'rug',x:1,y:1,width:2,depth:1.4,angle:0};
+  const table={id:'coffee',name:'Coffee table',x:1.4,y:1.1,width:1,depth:1,shape:'round',angle:0};
+  assert.deepEqual(checkRoomLayout([rug,table],room,door),[]);
+  assert.equal(checkRoomLayout([table,{...table,id:'other'}],room,door).length,1);
+  assert.equal(checkRoomLayout([{...rug,x:0,y:3}],room,door).length,2);
+});
+
+test('desk access checks the walking route, swept pull-out and decision-sensitive dimensions',async()=>{
+  const {inspectDesk}=await import('../../shared/desk-access.js');
+  const room={width:5,depth:4},door={x:0,y:3,width:1,depth:1};
+  const desk={id:'desk',name:'Desk',x:2,y:.2,width:1.6,depth:.7,angle:0};
+  const chair={id:'chair',name:'Desk chair',x:2.5,y:1,width:.55,depth:.55,angle:0,facing:'top'};
+  const furniture=[desk,chair],inspect=(extra,inventory=[{id:'chair'}])=>inspectDesk([...furniture,...extra],room,door,inventory,desk.id);
+  const rug={id:'rug',name:'Rug',angle:0,x:1.5,y:.85,width:2,depth:1.6};
+  assert.equal(inspect([rug]).usable,true);
+  assert.equal(inspect([rug]).question,undefined);
+  const divider={id:'divider',name:'Divider',angle:0,x:0,y:2.6,width:5,depth:.15};
+  assert.equal(inspect([divider]).route,false);
+  assert.equal(inspect([divider]).pull,true);
+  assert.equal(inspect([divider]).question,undefined);
+  const credenza={id:'cab',name:'Credenza',angle:0,x:2.4,y:1.95,width:.8,depth:.15};
+  const blocked=inspect([credenza]);
+  assert.equal(blocked.route,true);assert.equal(blocked.blocker,'Credenza');
+  assert.equal(blocked.question.axis,'depth');
+  assert.equal(inspect([credenza],[{id:'chair',measuredAxes:{depth:.55}}]).question,undefined);
+  assert.equal(inspectDesk([desk],room,door,[],desk.id).status,'no-chair');
+  assert.equal(inspectDesk(furniture,room,null,[],desk.id).status,'unknown');
+  const measured=reviewedFootprint({...entry(),measuredAxes:{depth:.48}},room);
+  assert.equal(measured.depth,.48);assert.equal(measured.width,1.6);
+});
+
+test('a suggestion can repair a blocked chair without moving fixed furniture or shrinking its size',async()=>{
+  const {fitSuggestedLayout}=await import('../../backend/src/services/fit-suggested-layout.js');
+  const {checkDesk}=await import('../../shared/desk-access.js');
+  const pieces=[
+    {id:'desk',name:'Desk',x:2,y:.2,width:1.6,depth:.7},
+    {id:'chair',name:'Desk chair',x:2.5,y:1,width:.55,depth:.55},
+    {id:'cab',name:'Credenza',x:2.4,y:1.95,width:.8,depth:.15},
+  ].map(item=>({...item,angle:0,color:'#536855'}));
+  const source=review(pieces.map(i=>entry({id:i.id,name:i.name,placement:null,dimensions:{width:i.width,depth:i.depth,confirmed:true},
+    ...(i.id!=='chair'?{fixed:true,anchor:{x:i.x,y:i.y,angle:0,source:'measured'}}:{})})));
+  const room={width:6,depth:4},door=source.geometry.door;
+  assert.equal(checkDesk(pieces,room,door,'desk').usable,false);
+  const fitted=fitSuggestedLayout({items:pieces,room,review:source},pieces);
+  assert.equal(checkDesk(fitted,room,door,'desk').usable,true);
+  assert.deepEqual(fitted[0],pieces[0]);assert.deepEqual(fitted[2],pieces[2]);
+  assert.equal(fitted[1].width,pieces[1].width);assert.equal(fitted[1].depth,pieces[1].depth);
 });

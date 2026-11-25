@@ -1,6 +1,6 @@
 import {bearingOf,furnitureFacing,seatApproach,targetBearing} from '../../../shared/furniture-facing.js';
 import {appearance} from '../../../shared/furniture-appearance.js';
-import {checkRoomLayout,footprint,footprintsOverlap,normalizeAngle,round} from '../../../shared/layout-geometry.js';
+import {checkRoomLayout,footprint,placementConflict,normalizeAngle,round} from '../../../shared/layout-geometry.js';
 
 const commonShifts=[[0,0],...[.25,.55].flatMap(radius=>Array.from({length:8},(_,i)=>
   [radius*Math.cos(i*Math.PI/4),radius*Math.sin(i*Math.PI/4)]))];
@@ -20,7 +20,7 @@ function blockedFronts(items,room) {
     if(!space) continue;
     if(checkRoomLayout([space],room).length) problems.add(item.id+'/wall');
     for(const other of items) {
-      if(other.id!==item.id && appearance(other).style!=='rug' && footprintsOverlap(space,other))
+      if(other.id!==item.id && appearance(other).style!=='rug' && placementConflict(space,other))
         problems.add(item.id+'/'+other.id);
     }
   }
@@ -74,9 +74,9 @@ export function fitFacingTarget(items,index,room,door,fixedIds,refit) {
   const others=items.filter(other=>other.id!==target.id && other.id!==item.id);
   for(const {moved,focal} of options) {
     if(checkRoomLayout([moved,focal],room,door).length) continue;
-    if(held.some(other=>footprintsOverlap(other,moved)||footprintsOverlap(other,focal))) continue;
+    if(held.some(other=>placementConflict(other,moved)||placementConflict(other,focal))) continue;
     let trial=items.with(index,moved).with(targetIndex,focal);
-    const clashes=others.some(other=>footprintsOverlap(other,moved)||footprintsOverlap(other,focal));
+    const clashes=others.some(other=>placementConflict(other,moved)||placementConflict(other,focal));
     if(clashes) {
       if(refits>=100) continue;
       refits++;

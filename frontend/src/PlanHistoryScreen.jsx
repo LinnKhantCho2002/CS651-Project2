@@ -12,6 +12,8 @@ const summary = version => ({id: version.id, number: version.number, label: vers
 export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, onBusy, onSaved, onDiverged, onOpen, renderLayout}) {
   const [plans, setPlans] = useState([]), [cursor, setCursor] = useState(null), [detail, setDetail] = useState(null);
   const [label, setLabel] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState(''), [confirm, setConfirm] = useState(false);
+  const detailPanel=useRef(null);
+  useEffect(()=>{if(detail){detailPanel.current?.focus({preventScroll:true});detailPanel.current?.scrollIntoView({block:'start'});}},[detail]);
   const active = useRef(null), pendingSave = useRef(null);
   async function run(kind, action) {
     active.current?.abort(); const request = new AbortController(); active.current = request;
@@ -67,9 +69,9 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
       <div className="project-list-heading"><h3>Saved versions</h3><button className="btn btn-outline-primary btn-sm" disabled={locked} onClick={() => refresh()}>Refresh plan history</button></div>
       {busy && <p role="status">{busy === 'saving' ? 'Saving a new version…' : busy === 'opening' ? 'Opening version…' : 'Loading plan history…'}</p>}
       {!busy && !error && !plans.length && <p>No plan versions saved yet. Your existing project layout is still available.</p>}
-      {plans.length > 0 && <ol className="plan-version-list">{plans.map(plan => <li key={plan.id}><div><strong>{title(plan)}</strong><p className="small muted"><time dateTime={plan.createdAt}>{date(plan.createdAt)}</time> · {plan.itemCount} items · {plan.source === 'suggestion' ? 'AI suggestion' : 'Manual layout'}</p></div><button className="btn btn-outline-primary" disabled={locked} onClick={() => view(plan.id)} aria-label={`View plan version ${plan.number}`}>View version</button></li>)}</ol>}
+      {plans.length > 0 && <ol className="plan-version-list">{plans.map(plan => <li key={plan.id} className={plan.id===detail?.id?'current-version':undefined}><div><strong>{title(plan)}</strong><p className="small muted"><time dateTime={plan.createdAt}>{date(plan.createdAt)}</time> · {plan.itemCount} items · {plan.source === 'suggestion' ? 'AI suggestion' : 'Manual layout'}</p></div><button className="btn btn-outline-primary" disabled={locked} onClick={() => view(plan.id)} aria-label={`View plan version ${plan.number}`}>View version</button></li>)}</ol>}
       {cursor && <button className="btn btn-outline-primary" disabled={locked} onClick={() => refresh(false)}>Load older versions</button>}
-      {detail && <article className="plan-version-detail" aria-label={`Saved plan version ${detail.number}`}>
+      {detail && <article className="plan-version-detail" ref={detailPanel} tabIndex={-1} aria-label={`Saved plan version ${detail.number}`}>
         <header className="version-toolbar"><div><h3>{title(detail)}</h3><p className="small muted">Saved {date(detail.createdAt)}</p></div><div className="photo-actions">
           <button type="button" className="btn btn-outline-primary" onClick={()=>window.print()}>Print moving plan</button>
           {!confirm && <button className="btn btn-primary" disabled={locked} onClick={()=>setConfirm(true)}>Open this version in editor</button>}

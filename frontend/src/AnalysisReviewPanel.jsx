@@ -72,7 +72,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
         {!inventory.length && <p className="muted">No furniture has been confirmed. Add anything the analysis missed.</p>}
         {inventory.map((item, index) => {
           const photo = photoFootprint(item, geometry);
-          const raw = item.dimensions || (item.customFootprint && {...item.customFootprint,confirmed:false}) || {width: photo?.width, depth: photo?.depth, confirmed: false};
+          const raw = item.dimensions || {...(item.customFootprint || photo), ...item.measuredAxes, confirmed:false};
           const diameter = item.diameter ?? (validMeasurements(raw) ? Math.min(raw.width, raw.depth) : undefined);
           const dimensions = item.shape === 'round' ? {width:diameter, depth:diameter, confirmed:raw.confirmed} : raw;
           const footprintStatus = item.customFootprint ? 'Your edited outline is used for this piece.' : item.shape === 'round' ? 'Round footprint. Adjust the shape or diameter in the editor.' : dimensions.confirmed
@@ -93,11 +93,11 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
             <GeometryField label={`Furniture ${index + 1} depth (m)`} value={dimensions.depth} onChange={depth => editItem(item.id, {dimensions: {...dimensions, depth, confirmed: false}})} />
           </div>}
           <label className="review-check small"><input type="checkbox" checked={!!dimensions.confirmed} disabled={!validMeasurements(dimensions)} onChange={event => editItem(item.id, {dimensions: {...dimensions, confirmed: event.target.checked}})} /> I measured this furniture.</label>
-          <p className="small muted">{footprintStatus}</p>
+          <p className="small muted">{item.measuredAxes && !item.dimensions ? Object.entries(item.measuredAxes).map(([axis,value])=>`Measured ${axis} ${value} m`).join(' · ') : footprintStatus}</p>
           {item.sizeEstimate && !item.dimensions && !item.customFootprint && <p className="small">Size estimated from {item.sizeEstimate.sourcePhotoIds.length} agreeing photo views.{!photoPlacement(item) && ' Its starting location is provisional.'}</p>}
           {detectedFixture(item) && <label className="review-check small"><input type="checkbox" checked={!item.allowRelocation} onChange={e=>editItem(item.id,{allowRelocation:e.target.checked ? undefined : true})}/> Keep this apparent built-in in place when suggesting layouts.</label>}
           <StartingPosition key={JSON.stringify([review.analysisId,item.anchor,item.fixed])} entry={item} room={geometry} disabled={disabled} onApply={patch=>editItem(item.id,patch)}/>
-          {photo && item.dimensions && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined, diameter:undefined})}>Use photo footprint</button>}
+          {photo && (item.dimensions || item.measuredAxes) && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined, measuredAxes:undefined, diameter:undefined})}>Use photo footprint</button>}
           <button className="btn btn-outline-primary btn-sm" aria-label={`Remove furniture ${index + 1}`} onClick={() => onChange({...review, inventory: inventory.filter(entry => entry.id !== item.id)})}>Remove</button>
         </div>;})}
         <button className="btn btn-outline-primary" disabled={inventory.length >= 100} onClick={() => onChange({...review, inventory: [...inventory, {id: crypto.randomUUID(), name: '', observation: '', sourcePhotoIds: [], uncertainty: ''}]})}>Add furniture</button>

@@ -28,6 +28,7 @@ const reviewedInventory = z.array(observedItem.extend({
   anchor: z.strictObject({x:z.number().min(0).max(20), y:z.number().min(0).max(20), angle:z.union([z.literal(0),z.literal(90)]), source:z.enum(['measured','placed'])}).optional(),
   fixed: z.literal(true).optional(),
   customFootprint: z.strictObject({outline: outline.refine(validOutline), width:z.number().positive().max(20), depth:z.number().positive().max(20)}).optional(),
+  measuredAxes: z.strictObject({width:z.number().positive().max(20).optional(),depth:z.number().positive().max(20).optional()}).optional(),
   diameter: z.number().positive().max(20).optional(), dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
   .refine(item => !item.photoFront || item.photoFront.sourcePhotoIds.every(id=>item.sourcePhotoIds.includes(id)))
   .refine(item => !item.sizeEstimate || (new Set(item.sizeEstimate.sourcePhotoIds).size === item.sizeEstimate.sourcePhotoIds.length &&
