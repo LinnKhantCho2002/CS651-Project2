@@ -527,11 +527,20 @@ async function run(engine, browserType, options) {
     await button('Suggest a new layout').click(); await shown('A clearer entrance for your room.');
     assert.deepEqual(await canvasPositions(), beforePositions); assert.equal(writes, beforeSuggestionWrites);
     assert.equal(await page.getByRole('group', {name: 'Suggested top-down room plan', exact: true}).count(), 1);
-    assert.equal(await page.locator('.recommendation-panel .placement-reasons').getByText('From your reviewed requirements', {exact: true}).count(), 2);
-    await page.locator('.recommendation-panel .placement-reasons').getByText('Suggested position: X 1.00 m', {exact: false}).waitFor();
+    assert.equal(await page.locator('.recommendation-panel .placement-reasons').locator('details.notes-evidence').count(), 2);
+    await page.locator('.recommendation-panel .placement-reasons').locator('.notes-position').first().getByText('1.00 m', {exact:true}).first().waitFor();
+    const notes = page.locator('.recommendation-panel .layout-notes');
+    await notes.locator('.notes-evidence summary').first().click();
+    assert.ok(await notes.locator('.notes-evidence[open] li').first().isVisible());
+    await notes.locator('.notes-evidence summary').first().click();
+    await notes.screenshot({path:join(output,engine+'-layout-notes-desktop.png')});
     await page.locator('.recommendation-comparison').screenshot({path: join(output, engine+'-desktop-comparison.png')});
     await page.setViewportSize({width: 390, height: 844});
     await mobileFits();
+    await notes.getByRole('button',{name:'Moving guide'}).click();
+    assert.ok(await notes.getByRole('heading',{name:'Moving checklist'}).isVisible());
+    assert.equal(await notes.getByRole('heading',{name:'Furniture placements'}).isVisible(),false);
+    await notes.screenshot({path:join(output,engine+'-layout-notes-phone.png')});
     await page.locator('.recommendation-panel').screenshot({path: join(output, `${engine}-suggestion-fixture.png`)});
     await page.setViewportSize({width: 1280, height: 900});
     await button('Keep current layout').click(); assert.deepEqual(await canvasPositions(), beforePositions);
@@ -581,11 +590,11 @@ async function run(engine, browserType, options) {
     await shown('There are unsaved changes in this room.');
     await button('Update project').click(); await shown('Saved Legacy renamed room.');
 
-    await shown('Saved suggestion explanation');
+    await shown('Layout notes');
     const versionOne = await historyStore.getPlanVersion('alpha', 'legacy-project', (await historyStore.listPlanVersions('alpha', 'legacy-project')).plans[0].id);
     assert.equal(versionOne.source, 'suggestion'); assert.equal(versionOne.editedSinceSuggestion, false);
     assert.equal(versionOne.recommendation.requirements[0].statement, legacySaved.review.audio.goals[0]);
-    await page.locator('.plan-version-detail .placement-reasons').getByText('Suggested position: X 1.00 m', {exact: false}).waitFor();
+    await page.locator('.plan-version-detail .placement-reasons').locator('.notes-position').first().getByText('1.00 m', {exact:true}).first().waitFor();
     await page.getByRole('link', {name: 'Room editor', exact: true}).click();
     await button('Move right').click();
     await button('Edit outline').click();

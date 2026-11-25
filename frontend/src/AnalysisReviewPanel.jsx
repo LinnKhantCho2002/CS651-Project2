@@ -1,3 +1,4 @@
+import {detectedFixture} from '../../shared/photo-evidence.js';
 import {StartingPosition} from './StartingPosition.jsx';
 import {RoomOpenings} from './RoomOpenings.jsx';
 import React, {useId} from 'react';
@@ -17,7 +18,7 @@ function voiceFieldProblem(label, lines) {
 export function startReview(analysis, room) {
   return {
     analysisId: analysis.id, ...(analysis.photoViews ? {photoViews:analysis.photoViews} : {}),
-    inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement, shape}) => ({id, name, ...(shape ? {shape} : {}), observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
+    inventory: analysis.photo.furniture.map(({id, name, observation, sourcePhotoIds, uncertainty, placement, shape, sizeEstimate, installed}) => ({id, name, ...(sizeEstimate ? {sizeEstimate} : {}), ...(installed !== undefined ? {installed} : {}), ...(shape ? {shape} : {}), observation, sourcePhotoIds: [...sourcePhotoIds], uncertainty, placement: placement ? {...placement} : null})),
     audio: {...analysis.audio},
     geometry: {width: room.width, depth: room.depth, confirmed: false, door: {x: 0, y: 0, width: .9, depth: .9, confirmed: false}},
   };
@@ -92,6 +93,8 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           </div>}
           <label className="review-check small"><input type="checkbox" checked={!!dimensions.confirmed} disabled={!validMeasurements(dimensions)} onChange={event => editItem(item.id, {dimensions: {...dimensions, confirmed: event.target.checked}})} /> I measured this furniture.</label>
           <p className="small muted">{footprintStatus}</p>
+          {item.sizeEstimate && !item.dimensions && !item.customFootprint && <p className="small">Size estimated from {item.sizeEstimate.sourcePhotoIds.length} agreeing photo views.{!photoPlacement(item) && ' Its starting location is provisional.'}</p>}
+          {detectedFixture(item) && <label className="review-check small"><input type="checkbox" checked={!item.allowRelocation} onChange={e=>editItem(item.id,{allowRelocation:e.target.checked ? undefined : true})}/> Keep this apparent built-in in place when suggesting layouts.</label>}
           <StartingPosition key={JSON.stringify([review.analysisId,item.anchor,item.fixed])} entry={item} room={geometry} disabled={disabled} onApply={patch=>editItem(item.id,patch)}/>
           {photo && item.dimensions && <button type="button" className="btn btn-outline-primary btn-sm me-2" aria-label={`Use photo footprint for furniture ${index + 1}`} onClick={() => editItem(item.id, {dimensions: undefined, diameter:undefined})}>Use photo footprint</button>}
           <button className="btn btn-outline-primary btn-sm" aria-label={`Remove furniture ${index + 1}`} onClick={() => onChange({...review, inventory: inventory.filter(entry => entry.id !== item.id)})}>Remove</button>
@@ -129,7 +132,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
     <div className="build-layout-action">
       <div><h3>Bring your room into the editor</h3><p className="muted">Use photo footprints or enter and confirm measurements. You can drag and rotate your furniture in the 2D plan. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
       <button className="btn btn-primary" disabled={disabled || !!buildProblem} onClick={onBuild}>{hasLayout ? layoutStale ? 'Update editable layout' : 'Rebuild starting layout' : 'Build editable layout'}</button>
-      <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(photoPlacement).length} of ${inventory.length} items have photo placement estimates. Measured items without a photo position are placed in available space for you to position.`}</p>
+      <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(photoPlacement).length} of ${inventory.length} items have photo placement estimates. Items with a known size and no photo position start in available space.`}</p>
     </div>
     {problem && <p className="app-note mt-3 mb-0" role="status">{problem}</p>}
   </section>;

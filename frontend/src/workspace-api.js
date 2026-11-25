@@ -30,13 +30,18 @@ function readInventory(items) {
     ids.add(item.id);
     const {id, name, observation, sourcePhotoIds, uncertainty, placement, dimensions} = item;
     if ((item.anchor !== undefined && !validAnchor(item.anchor)) || (item.fixed !== undefined && (item.fixed !== true || !item.anchor))) throw invalid();
+    const estimate = item.sizeEstimate;
+    if (estimate !== undefined && (!object(estimate) || ![estimate.width,estimate.depth].every(n=>number(n) && n>0 && n<=1)
+        || !Array.isArray(estimate.sourcePhotoIds) || estimate.sourcePhotoIds.length<2 || estimate.sourcePhotoIds.length>3
+        || new Set(estimate.sourcePhotoIds).size !== estimate.sourcePhotoIds.length || !estimate.sourcePhotoIds.every(id=>sourcePhotoIds.includes(id)))) throw invalid();
+    if ((item.installed !== undefined && typeof item.installed !== 'boolean') || (item.allowRelocation !== undefined && item.allowRelocation !== true)) throw invalid();
     const custom = item.customFootprint;
     if (custom !== undefined && (!object(custom) || !validOutline(custom.outline) ||
         ![custom.width,custom.depth].every(n=>number(n) && n>0 && n<=20))) throw invalid();
     if (!knownShape(item.shape) || (item.diameter !== undefined && !(number(item.diameter) && item.diameter > 0 && item.diameter <= 20))) throw invalid();
     if (placement != null && !validPlacement(placement)) throw invalid();
     if (dimensions != null && (!object(dimensions) || ![dimensions.width, dimensions.depth].every(n => number(n) && n > 0 && n <= 20) || typeof dimensions.confirmed !== 'boolean')) throw invalid();
-    return {id, name, observation, ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
+    return {id, name, observation, ...(estimate ? {sizeEstimate:structuredClone(estimate)} : {}), ...(item.installed !== undefined ? {installed:item.installed} : {}), ...(item.allowRelocation ? {allowRelocation:true} : {}), ...(item.anchor ? {anchor:{...item.anchor}} : {}), ...(item.fixed ? {fixed:true} : {}), ...(custom ? {customFootprint:{width:custom.width,depth:custom.depth,outline:custom.outline.map(({x,y})=>({x,y}))}} : {}), ...(item.shape ? {shape:item.shape} : {}), ...(item.diameter !== undefined ? {diameter:item.diameter} : {}), sourcePhotoIds: [...sourcePhotoIds], uncertainty,
       placement: placement ? {x: placement.x, y: placement.y, width: placement.width, depth: placement.depth, angle: placement.angle,
         ...(placement.outline ? {outline: placement.outline.map(({x, y}) => ({x, y}))} : {})} : null,
       ...(dimensions ? {dimensions: {width: dimensions.width, depth: dimensions.depth, confirmed: dimensions.confirmed}} : {})};

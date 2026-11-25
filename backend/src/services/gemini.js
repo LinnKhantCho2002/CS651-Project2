@@ -1,8 +1,10 @@
+import {createHash} from 'node:crypto';
 import {GoogleGenAI} from '@google/genai';
 import {z} from 'zod';
 import {ApiError} from '../errors.js';
-import {photoSchema, audioSchema} from '../schemas.js';
+import {photoEvidenceSchema, audioSchema} from '../schemas.js';
 import {logEvent} from './telemetry.js';
+import {corroboratedSize} from '../../../shared/photo-evidence.js';
 import {validOutline} from '../../../shared/layout-geometry.js';
 // Vertex accepts a subset of schema keywords. Runtime validation retains all limits.
 export function modelSchema(value) {
@@ -47,11 +49,32 @@ export class GeminiService {
   // Placement is a provisional existing-room footprint, never a measured plan.
   async photo(images, signal, requestId, recordCall) {
     const parts = [{text: 'List visible furniture once per distinct object across these photos. Use a unique short id for each item, a plain name, a visual observation, uncertainty text (empty if none), and sourcePhotoIds matching the supplied photo labels. Estimate placement in ONE consistent top-down rectangular room frame: x increases rightward, y downward. Include placement {x,y,width,depth,angle} or null if its footprint size or placement in the room is ambiguous. x/y locate the top-left; width/depth are the ROTATED bounding extents as fractions of the full room. Keep x+width and y+depth at most 1. Angle is 0 or 90 degrees. Determine each individual footprint from the visible object. Two objects with the same name can have entirely different perimeters. Describe any visible curves, cutouts or joined sections. For an evident full circle, set shape to round. Otherwise omit shape and trace its top-down perimeter into placement.outline when supported by the photo. Include recesses, angled sides, asymmetric profiles and rounded or oval edges as needed. Use 3 to 24 ordered {x,y} vertices within the UNROTATED local bounding box, touching 0 and 1 on each axis, without duplicated or crossing edges. A plain rectangle takes four corners. When the contour is obscured omit the outline, give the uncertainty, and use only provisional bounds. Estimate the existing arrangement and explain uncertainty. Never use catalog sizes or invent physical measurements.'}];
+    parts.push({text:'Set installed true only for an item visibly incorporated into the building itself. A neighboring built-in, furniture against a wall, or a matching finish is insufficient. Omit when uncertain.'});
+    if (images.length > 1) parts.push({text:'When placement is ambiguous or footprint extents look distorted, use up to three distinct views that independently show the same item and permit room-relative scale. For each usable view return viewSpans {photoId,width,depth}, estimating its horizontal and vertical floor spans as fractions of the SAME top-down room axes, even when its location is unknown. Use only views showing both extents with scale landmarks. Omit when occluded or the room frames cannot be aligned. Do not repeat a joint guess across photos.'});
     if (images.some(image => image.wall)) parts.push({text:'Wall labels identify which wall the photographer faced in the shared plan. Use shared landmarks across views to reconcile furniture identity. Wall labels alone do not establish distances or camera coordinates.'});
-    for (const image of images) parts.push({text: `Photo ID: ${image.id}${image.wall ? ` (facing the ${image.wall} wall)` : ''}`}, {inlineData: {data: image.bytes.toString('base64'), mimeType: image.mimeType}});
-    const result = await this.generate('photo_analysis', photoSchema, parts, signal, requestId, recordCall);
-    if (new Set(result.furniture.map(item => item.id)).size !== result.furniture.length || result.furniture.some(item => item.sourcePhotoIds.some(id => !images.some(image => image.id === id)))) throw new ApiError(502, 'INVALID_MODEL_SOURCES', 'Photo analysis returned inconsistent references. Try again.');
-    return {...result, furniture: result.furniture.map(item => {
+    // Picker IDs can be hundreds of characters. Short call-local labels also
+    // keep the evidence trace intact without spending model output on IDs.
+    const byLabel = new Map(images.map((image,index)=>[`p${index+1}`,image]));
+    for (const [label,image] of byLabel) parts.push({text: `Photo ID: ${label}${image.wall ? ` (facing the ${image.wall} wall)` : ''}`}, {inlineData: {data: image.bytes.toString('base64'), mimeType: image.mimeType}});
+    const result = await this.generate('photo_analysis', photoEvidenceSchema, parts, signal, requestId, recordCall);
+    if (new Set(result.furniture.map(item => item.id)).size !== result.furniture.length || result.furniture.some(item => item.sourcePhotoIds.some(id => !byLabel.has(id)))) throw new ApiError(502, 'INVALID_MODEL_SOURCES', 'Photo analysis returned inconsistent references. Try again.');
+    const imageHashes = new Map();
+    function distinctViews(spans = []) {
+      const seen = new Set();
+      return spans.filter(({photoId}) => {
+        const image = byLabel.get(photoId);
+        if (!image) return false;
+        if (!imageHashes.has(photoId)) imageHashes.set(photoId,createHash('sha256').update(image.bytes).digest('hex'));
+        const hash = imageHashes.get(photoId);
+        if (seen.has(hash)) return false;
+        seen.add(hash);
+        return true;
+      });
+    }
+    return {...result, furniture: result.furniture.map(({viewSpans, ...item}) => {
+      const sizeEstimate = corroboratedSize(item, distinctViews(viewSpans));
+      if (sizeEstimate) item.sizeEstimate = {...sizeEstimate,sourcePhotoIds:sizeEstimate.sourcePhotoIds.map(label=>byLabel.get(label).id)};
+      item.sourcePhotoIds = item.sourcePhotoIds.map(label=>byLabel.get(label).id);
       // A traced perimeter carries more detail than a generic enclosing box.
       const perimeter = item.placement?.outline;
       const supportsCircle = perimeter?.every(({x,y}) => Math.abs(Math.hypot(x-.5,y-.5)-.5)<.07);

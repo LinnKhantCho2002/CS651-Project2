@@ -312,3 +312,35 @@ test('fixed doorway conflict is surfaced before planning and movable measurement
   assert.equal(moved[0].x,2);
   assert.equal(result.layout.startingItems[0].x,0);
 });
+
+test('two agreeing views supply an editable estimated size independently of position', async () => {
+  const {corroboratedSize} = await import('../../shared/photo-evidence.js');
+  const chair = entry({sourcePhotoIds:['one','two','three'],placement:null});
+  const views = [{photoId:'one',width:.10,depth:.12},{photoId:'two',width:.11,depth:.12},{photoId:'three',width:.4,depth:.5}];
+  chair.sizeEstimate = corroboratedSize(chair,views);
+  assert.deepEqual(chair.sizeEstimate.sourcePhotoIds,['one','two']);
+  const built = buildRoomLayout(review([chair]));
+  assert.deepEqual([built.items[0].width,built.items[0].depth],[.63,.48]);
+  assert.equal(built.layout.photoPlacementCount,0);
+  assert.equal(built.layout.estimatedSizeCount,1);
+  chair.dimensions = {width:1.10,depth:.82,confirmed:true};
+  assert.equal(buildRoomLayout(review([chair])).items[0].width,1.10);
+  assert.equal(corroboratedSize(chair,[views[0],views[0]]),null);
+  assert.equal(corroboratedSize(chair,[views[0],views[2]]),null);
+  assert.equal(corroboratedSize(chair,[views[0],{...views[0],photoId:'outside'}]),null);
+  assert.equal(corroboratedSize(chair,[.1,.12,.14].map((width,i)=>({...views[i],width,depth:width}))),null);
+});
+
+test('automatic fixture retention distinguishes a built-in wardrobe from adjacent furniture', async () => {
+  const {detectedFixture} = await import('../../shared/photo-evidence.js');
+  const {fitSuggestedLayout} = await import('../../backend/src/services/fit-suggested-layout.js');
+  const wardrobe = entry({id:'wardrobe',name:'Wardrobe',observation:'Tall built-in dark wood wardrobe cabinet integrated next to the bathroom door.'});
+  const bed = entry({id:'bed',name:'Bed',observation:'Bed with headboard flanked by built-in cabinetry.',placement:{x:0,y:0,width:.15,depth:.15,angle:0}});
+  assert.equal(detectedFixture(bed),false);
+  assert.equal(detectedFixture({...wardrobe,observation:'Possibly a built-in wardrobe.'}),false);
+  const source = review([wardrobe,bed]), built = buildRoomLayout(source), draft = {...built,review:source};
+  const target = built.items.map(item=>item.id==='wardrobe' ? {...item,x:1,y:1} : item);
+  assert.deepEqual(fitSuggestedLayout(draft,target)[0],built.items[0]);
+  wardrobe.allowRelocation = true;
+  assert.equal(fitSuggestedLayout(draft,target)[0].x,1);
+});

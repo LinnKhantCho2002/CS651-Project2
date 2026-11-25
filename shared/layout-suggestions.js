@@ -1,3 +1,4 @@
+import {staysInSuggestion} from './photo-evidence.js';
 import {anchorProblem, atAnchor} from './starting-position.js';
 import {floorPlanItem} from './furniture-appearance.js';
 import {checkRoomLayout, validRoom, validDoor, round} from './layout-geometry.js';
@@ -24,10 +25,10 @@ export function planningProblem(draft) {
     return !source || source.shape !== item.shape || source.width !== item.width || source.depth !== item.depth || !sameOutline(source.outline, item.outline);
   });
   if (remaining) return `Review the photo footprint or confirm the width and depth of ${remaining.name}, then update the editable layout before requesting a suggestion.`;
-  const fixed = items.filter(item => inventory.get(item.id)?.fixed);
+  const fixed = items.filter(item => staysInSuggestion(inventory.get(item.id)));
   for (const item of fixed) {
     const entry = inventory.get(item.id);
-    if (anchorProblem(entry, room) || !atAnchor(item, entry.anchor)) return `Update the fixed starting position of ${item.name}.`;
+    if (entry.fixed && (anchorProblem(entry, room) || !atAnchor(item, entry.anchor))) return `Update the fixed starting position of ${item.name}.`;
   }
   const conflicts = checkRoomLayout(fixed, room, review.geometry.door);
   if (conflicts.length) return `Review fixed furniture before planning. ${conflicts[0]}`;
@@ -48,8 +49,9 @@ export function proposedItems(draft, placements) {
 }
 export function validateSuggestion(draft, placements) {
   const items = proposedItems(draft, placements);
-  for (const entry of draft.review.inventory.filter(entry => entry.fixed)) {
-    if (!atAnchor(items.find(item => item.id === entry.id), entry.anchor)) throw new Error(`The suggestion moved fixed furniture: ${entry.name}.`);
+  for (const entry of draft.review.inventory.filter(staysInSuggestion)) {
+    const held = entry.fixed ? entry.anchor : draft.items.find(item => item.id === entry.id);
+    if (!atAnchor(items.find(item => item.id === entry.id), held)) throw new Error(`The suggestion moved fixed furniture: ${entry.name}.`);
   }
   const warnings = checkRoomLayout(items, draft.room, draft.review.geometry.door);
   if (warnings.length) throw new Error('The suggestion has overlaps, boundary conflicts or blocked doorway clearance. Keep your current layout and try again.');

@@ -1,7 +1,7 @@
 import {SavedPositions} from './StartingPosition.jsx';
 import {RoomViews} from './RoomPreview.jsx';
 import {MovingPlan} from './MovingPlan.jsx';
-import {PlacementReasons} from './PlacementReasons.jsx';
+import {LayoutNotes} from './LayoutNotes.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 import {reportFailure, track} from './telemetry.js';
@@ -70,19 +70,21 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
       {plans.length > 0 && <ol className="plan-version-list">{plans.map(plan => <li key={plan.id}><div><strong>{title(plan)}</strong><p className="small muted"><time dateTime={plan.createdAt}>{date(plan.createdAt)}</time> · {plan.itemCount} items · {plan.source === 'suggestion' ? 'AI suggestion' : 'Manual layout'}</p></div><button className="btn btn-outline-primary" disabled={locked} onClick={() => view(plan.id)} aria-label={`View plan version ${plan.number}`}>View version</button></li>)}</ol>}
       {cursor && <button className="btn btn-outline-primary" disabled={locked} onClick={() => refresh(false)}>Load older versions</button>}
       {detail && <article className="plan-version-detail" aria-label={`Saved plan version ${detail.number}`}>
-        <h3>{title(detail)}</h3><p className="small muted">Saved {date(detail.createdAt)}. Viewing this snapshot does not change the editor.</p>
+        <header className="version-toolbar"><div><h3>{title(detail)}</h3><p className="small muted">Saved {date(detail.createdAt)}</p></div><div className="photo-actions">
+          <button type="button" className="btn btn-outline-primary" onClick={()=>window.print()}>Print moving plan</button>
+          {!confirm && <button className="btn btn-primary" disabled={locked} onClick={()=>setConfirm(true)}>Open this version in editor</button>}
+        </div></header>
+        {confirm && <div className="review-uncertainty" role="group" aria-label="Confirm opening plan version"><p>Open version {detail.number} in the editor? Unsaved room edits and fresh photo/voice inputs will be replaced. This will not save over your current project.</p><div className="photo-actions"><button className="btn btn-outline-primary" onClick={() => setConfirm(false)}>Keep editing current layout</button><button className="btn btn-primary" onClick={() => {track('plan_version_opened'); onOpen(detail);}}>Open saved version</button></div></div>}
         <RoomViews key={detail.id} items={detail.project.items} room={detail.project.room} door={detail.project.review?.geometry.door} windows={detail.project.review?.geometry.windows}>
         {renderLayout(detail.project.items, detail.project.room, detail.project.review?.geometry.door, 'Saved plan version layout',detail.project.review?.geometry.windows)}
         </RoomViews>
-        <button type="button" className="btn btn-primary" onClick={()=>window.print()}>Print moving plan</button>
         <SavedPositions inventory={detail.project.review?.inventory}/>
         <MovingPlan version={detail} renderLayout={renderLayout}/>
         <h4>Layout checks</h4><p>{detail.validation.warningCount ? `${detail.validation.warningCount} checks to review` : 'No footprint overlaps or boundary conflicts recorded.'} {!detail.validation.doorwayChecked && 'Doorway clearance was not confirmed for this snapshot.'}</p>
         {detail.validation.warnings.length > 0 && <ul>{detail.validation.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
         {detail.validation.warningCount > detail.validation.warnings.length && <p className="small muted">Showing the first {detail.validation.warnings.length} warnings.</p>}
-        {detail.recommendation && <section><h4>Saved suggestion explanation</h4>{detail.editedSinceSuggestion && <p className="review-uncertainty">This layout was edited after the suggestion. These explanations describe the original suggestion.</p>}<p>{detail.recommendation.summary}</p>
-          {[['changes', 'Reasons'], ['steps', 'Action checklist'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Unresolved goals'], ['cautions', 'Assumptions and cautions']].map(([key, title]) => detail.recommendation[key].length > 0 && <section key={key}><h4>{title}</h4>{key === 'changes' ? <PlacementReasons plan={detail.recommendation}/> : <ul>{detail.recommendation[key].map((value, i) => <li key={i}>{value}</li>)}</ul>}</section>)}</section>}
-        {!confirm ? <button className="btn btn-primary" disabled={locked} onClick={() => setConfirm(true)}>Open this version in editor</button> : <div className="review-uncertainty" role="group" aria-label="Confirm opening plan version"><p>Open version {detail.number} in the editor? Unsaved room edits and fresh photo/voice inputs will be replaced. This will not save over your current project.</p><div className="photo-actions"><button className="btn btn-outline-primary" onClick={() => setConfirm(false)}>Keep editing current layout</button><button className="btn btn-primary" onClick={() => {track('plan_version_opened'); onOpen(detail);}}>Open saved version</button></div></div>}
+        {detail.recommendation && <LayoutNotes plan={detail.recommendation} edited={detail.editedSinceSuggestion}/>}
+
       </article>}
     </>}
     {error && <p className="review-uncertainty mt-3" role="alert">{error}</p>}{message && <p role="status">{message}</p>}

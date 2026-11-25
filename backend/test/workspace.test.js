@@ -65,6 +65,20 @@ test('Gemini boundary uses media bytes and rejects blocked, malformed and invent
   const parts = captured.contents[0].parts;
   assert.equal(parts.filter(part => part.inlineData).length,2);
   assert.match(parts.at(-2).text,/p2 .*facing the left wall/);
+  const evidence = {photoId:'p1',width:.2,depth:.15};
+  const observed = {...photo.furniture[0],placement:null,sourcePhotoIds:['p1','p2'],viewSpans:[evidence,{...evidence,photoId:'p2'}]};
+  result = {...result,text:JSON.stringify({...photo,furniture:[observed]})};
+  const copy = {...image,id:'p2'};
+  assert.equal((await service.photo([image,copy])).furniture[0].sizeEstimate,undefined);
+  const [combined] = (await service.photo([image,{...copy,bytes:Buffer.from('second view')}])).furniture;
+  assert.deepEqual(combined.sizeEstimate,{width:.2,depth:.15,sourcePhotoIds:['p1','p2']});
+  assert.equal(combined.placement,null);
+  assert.equal(combined.viewSpans,undefined);
+  const originals = [{...image,id:'long-picker-id-01'},{...copy,id:'long-picker-id-02',bytes:Buffer.from('other')}];
+  const [restored] = (await service.photo(originals)).furniture;
+  assert.deepEqual(restored.sourcePhotoIds,originals.map(i=>i.id));
+  assert.deepEqual(restored.sizeEstimate.sourcePhotoIds,restored.sourcePhotoIds);
+  assert.equal(JSON.stringify(captured.contents).includes('long-picker-id'),false);
   for (const invalid of [{...result, text: '{}'}, {...result, candidates: [{finishReason: 'SAFETY'}]}, {...result, text: JSON.stringify({...photo, furniture: [{...photo.furniture[0], sourcePhotoIds: ['someone-else']}]})}]) {
     result = invalid; await assert.rejects(service.photo([image]), error => error.status === 502);
   }

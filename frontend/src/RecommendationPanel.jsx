@@ -1,4 +1,4 @@
-import {PlacementReasons} from './PlacementReasons.jsx';
+import {LayoutNotes, furnitureNames} from './LayoutNotes.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 import {reportFailure} from './telemetry.js';
@@ -36,7 +36,7 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
     {pending && <p role="status" className="mt-3 mb-0">Considering your goals, arranging furniture, and checking the result… Your current layout is kept.</p>}
     {error && <p role="alert" className="review-uncertainty mt-3 mb-0">{error}</p>}
     {plan && <div className="recommendation-result">
-      <h3>{plan.summary}</h3>
+
       {applied ? <p role="status">Suggestion applied. You can keep editing, undo it, or use Save project to keep it in your account.</p> : stale && <p role="status" className="review-uncertainty">Your room or goals changed. Generate a new suggestion before applying it.</p>}
             {!applied && <div className="photo-actions"><button className="btn btn-primary" disabled={disabled || pending || stale} onClick={() => {if (onApply(plan)) setApplied(true);}}>Apply suggested layout</button><button className="btn btn-outline-primary" disabled={pending} onClick={() => {setPlan(null); setError('');}}>Keep current layout</button></div>}
       {applied&&<a className="btn btn-primary" href="#saved">Save this arrangement</a>}
@@ -46,10 +46,9 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
         <section><h4>Suggested layout</h4>{renderLayout(plan.items, plan.room, plan.door, 'Suggested top-down room plan',plan.windows,selected,setSelected)}</section>
       </div>
       <label>Inspect furniture<select className="form-select" value={selected||''} onChange={e=>setSelected(e.target.value)}><option value="">Choose an item</option>{plan.items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
-      {selected&&<p>{plan.changes.find(c=>c.itemId===selected)?.reason}</p>}
+      {selected&&<p>{furnitureNames(plan.items)(plan.changes.find(c=>c.itemId===selected)?.reason || '')}</p>}
       {!!plan.goals.length && <><h4>Goals considered</h4><ul>{plan.goals.map((goal, i) => <li key={i}>{goal}</li>)}</ul></>}
-      <h4>Why these placements</h4><PlacementReasons plan={plan}/>
-      {[['steps', 'Moving steps'], ['tradeoffs', 'Tradeoffs'], ['unmetGoals', 'Goals still to resolve'], ['cautions', 'Check in your room']].map(([key, label]) => plan[key].length > 0 && <section key={key}><h4>{label}</h4><ul>{plan[key].map((line, i) => <li key={i}>{line}</li>)}</ul></section>)}
+      <LayoutNotes plan={plan}/>
 
     </div>}
     <p className="app-note mt-3 mb-0">Suggestions keep each item’s footprint. Roomwise checks footprint overlaps, room bounds and doorway clearance. Verify measurements and walking space in your room.</p>

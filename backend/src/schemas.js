@@ -16,16 +16,25 @@ const outline = z.array(z.strictObject({x: unit, y: unit})).min(3).max(MAX_OUTLI
 const placement = z.strictObject({x: unit, y: unit, width: z.number().positive().max(1), depth: z.number().positive().max(1), angle: z.union([z.literal(0), z.literal(90)]), outline: outline.nullable().optional()})
   .refine(value => value.x + value.width <= 1.000001 && value.y + value.depth <= 1.000001);
 const shape = z.enum(['round', 'rectangle']);
-const observedItem = z.strictObject({id: identifier, name: text(120), shape: shape.optional(), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
+const spanFields = {width:z.number().positive().max(1), depth:z.number().positive().max(1)};
+const sizeEstimate = z.strictObject({...spanFields,sourcePhotoIds:z.array(sourceId).min(2).max(3)});
+const observedItem = z.strictObject({id: identifier, name: text(120), installed:z.boolean().optional(), sizeEstimate:sizeEstimate.optional(), shape: shape.optional(), observation: text(), sourcePhotoIds: z.array(sourceId).max(12), uncertainty: text(), placement: placement.nullable().optional()});
 // Model observations and user measurements have distinct validation boundaries.
 export const inventorySchema = z.array(observedItem).max(100);
 const reviewedInventory = z.array(observedItem.extend({
+  allowRelocation:z.literal(true).optional(),
   anchor: z.strictObject({x:z.number().min(0).max(20), y:z.number().min(0).max(20), angle:z.union([z.literal(0),z.literal(90)]), source:z.enum(['measured','placed'])}).optional(),
   fixed: z.literal(true).optional(),
   customFootprint: z.strictObject({outline: outline.refine(validOutline), width:z.number().positive().max(20), depth:z.number().positive().max(20)}).optional(),
   diameter: z.number().positive().max(20).optional(), dimensions: z.strictObject({width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()}).optional()})
+  .refine(item => !item.sizeEstimate || (new Set(item.sizeEstimate.sourcePhotoIds).size === item.sizeEstimate.sourcePhotoIds.length &&
+    item.sizeEstimate.sourcePhotoIds.every(id => item.sourcePhotoIds.includes(id))))
   .refine(item => item.placement?.outline === undefined || validOutline(item.placement.outline))).max(100);
 export const photoSchema = z.strictObject({furniture: inventorySchema, uncertainties: lines});
+// Per-view evidence is reduced on the server before creating a saved estimate.
+export const photoEvidenceSchema = photoSchema.extend({furniture:z.array(observedItem.omit({sizeEstimate:true}).extend({
+  viewSpans:z.array(z.strictObject({photoId:sourceId,...spanFields})).max(3).optional()
+})).max(100)});
 export const audioSchema = z.strictObject({transcript: text(12000), goals: lines, retain: lines, changes: lines, priorities: lines, measurements: lines});
 const dimension = z.number().min(.2).max(20);
 const distance = z.number().min(0).max(20);

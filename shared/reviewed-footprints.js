@@ -10,14 +10,16 @@ export function validMeasurements(dimensions) {
 
 export function photoFootprint(entry, room) {
   const placement = photoPlacement(entry);
-  if (!placement) return null;
+  const estimate = entry?.sizeEstimate;
+  if (!placement && !estimate) return null;
+  const span = estimate || placement;
   // The photo's extents follow the room axes. Store unrotated item dimensions.
-  const across = Math.max(.01, round(placement.width * room.width));
-  const down = Math.max(.01, round(placement.depth * room.depth));
+  const across = Math.max(.01, round(span.width * room.width));
+  const down = Math.max(.01, round(span.depth * room.depth));
   return {
-    width: placement.angle === 90 ? down : across,
-    depth: placement.angle === 90 ? across : down,
-    ...(placement.outline ? {outline: placement.outline} : {}),
+    width: placement?.angle === 90 ? down : across,
+    depth: placement?.angle === 90 ? across : down,
+    ...(placement?.outline ? {outline: placement.outline} : {}),
   };
 }
 
