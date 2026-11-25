@@ -74,7 +74,9 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
           const photo = photoFootprint(item, geometry);
           const raw = item.dimensions || {...(item.customFootprint || photo), ...item.measuredAxes, confirmed:false};
           const diameter = item.diameter ?? (validMeasurements(raw) ? Math.min(raw.width, raw.depth) : undefined);
-          const dimensions = item.shape === 'round' ? {width:diameter, depth:diameter, confirmed:raw.confirmed} : raw;
+          // The API stores outline vertices separately from measured dimensions.
+          const dimensions = {width:item.shape==='round' ? diameter : raw.width,
+            depth:item.shape==='round' ? diameter : raw.depth, confirmed:raw.confirmed};
           const footprintStatus = item.customFootprint ? 'Your edited outline is used for this piece.' : item.shape === 'round' ? 'Round footprint. Adjust the shape or diameter in the editor.' : dimensions.confirmed
             ? photo?.outline ? 'Photo outline scaled to your confirmed measurements.' : 'Rectangular footprint from your confirmed measurements.'
             : item.dimensions ? 'Confirm the edited width and depth to use them.'
