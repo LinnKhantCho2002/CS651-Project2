@@ -63,8 +63,8 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
   function editRoom(patch) {onChange({...review, geometry: {...geometry, confirmed: false, ...patch}});}
   function editDoor(patch) {onChange({...review, geometry: {...geometry, door: {...geometry.door, confirmed: false, ...patch}}});}
   return <section className="panel analysis-review" aria-labelledby="review-title">
-    <div className="eyebrow">REVIEW THE ROOM</div><h2 id="review-title">Check what Roomwise picked up.</h2>
-    <p className="muted">Check the detected furniture, correct your voice brief, and enter the room measurements. Then build your editable 2D layout using the estimated placement from your photos.</p>
+    <h2 id="review-title">Review furniture and measurements</h2>
+    <p className="muted">Check the furniture list and transcript. Confirm the room dimensions and doorway clearance before building the layout.</p>
     {analysis?.photo.uncertainties.length > 0 && <div className="review-uncertainty"><strong>Check these observations</strong><ul className="mb-0">{analysis.photo.uncertainties.map((note, index) => <li key={index}>{note}</li>)}</ul></div>}
     {sourcePhotos.length > 0 && <div className="photo-grid">{sourcePhotos.map(p=><figure key={p.id}><img src={p.url} alt={p.filename}/><figcaption>{p.filename}</figcaption></figure>)}</div>}
     <div className="review-grid">
@@ -122,7 +122,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
         })}
       </fieldset>
     </div>
-    <fieldset className="mt-4"><legend>Confirmed measurements</legend><p className="small muted">Use meters and one top-down view of the room. X starts at the left wall and Y starts at the top wall. Enter the actual room size and doorway clearance area; the starting doorway values are placeholders.</p>
+    <fieldset className="mt-4"><legend>Confirmed measurements</legend><p className="small muted">Use meters and one top-down view of the room. X starts at the left wall and Y starts at the top wall. Enter the room width and depth. Adjust the doorway area to match the space your door needs to open.</p>
       <div className="review-measurements"><GeometryField label="Confirmed room width (m)" value={geometry.width} onChange={width => editRoom({width})} /><GeometryField label="Confirmed room depth (m)" value={geometry.depth} onChange={depth => editRoom({depth})} /></div>
       <label className="review-check"><input type="checkbox" checked={geometry.confirmed} onChange={event => editRoom({confirmed: event.target.checked})} /> I checked the room dimensions.</label>
       <RoomOpenings geometry={geometry} onRoom={editRoom} onDoor={editDoor}/>
@@ -130,7 +130,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
       <label className="review-check"><input type="checkbox" checked={geometry.door.confirmed} onChange={event => editDoor({confirmed: event.target.checked})} /> I checked the doorway clearance.</label>
     </fieldset>
     <div className="build-layout-action">
-      <div><h3>Bring your room into the editor</h3><p className="muted">Use photo footprints or enter and confirm measurements. You can drag and rotate your furniture in the 2D plan. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
+      <div><h3>Build the room layout</h3><p className="muted">Use photo footprints or enter and confirm measurements. You can drag and rotate your furniture in the 2D plan. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
       <button className="btn btn-primary" disabled={disabled || !!buildProblem} onClick={onBuild}>{hasLayout ? layoutStale ? 'Update editable layout' : 'Rebuild starting layout' : 'Build editable layout'}</button>
       <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(photoPlacement).length} of ${inventory.length} items have photo placement estimates. Items with a known size and no photo position start in available space.`}</p>
     </div>

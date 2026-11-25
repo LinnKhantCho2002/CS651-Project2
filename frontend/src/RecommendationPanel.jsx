@@ -25,15 +25,15 @@ export function RecommendationPanel({draft, projectId, problem, disabled, getDra
     } finally {if (active.current === request) {active.current = null; setPending(false); onBusy(false);}}
   }
   return <section className="panel recommendation-panel" aria-labelledby="recommendation-title">
-    <div className="eyebrow">TRY A NEW ARRANGEMENT</div><h2 id="recommendation-title">Suggest a new layout</h2>
-    <p className="muted">Use your reviewed goals and current furniture to explore another arrangement. Review the suggestion before choosing to apply it.</p>
+    <h2 id="recommendation-title">Suggest a new layout</h2>
+    <p className="muted">Compare the suggested arrangement with your current layout before applying it.</p>
     <div className="photo-actions">
       <button className="btn btn-primary" onClick={generate} disabled={disabled || !!problem || pending}>{pending ? 'Generating suggestion…' : plan ? 'Generate another suggestion' : 'Suggest a new layout'}</button>
       {pending && <button className="btn btn-outline-primary" onClick={cancel}>Cancel suggestion</button>}
       {canUndo && <button className="btn btn-outline-primary" disabled={pending || disabled} onClick={() => {if (onUndo()) {setPlan(null); setApplied(false);}}}>Undo applied suggestion</button>}
     </div>
     {problem && <p className="app-note mt-3 mb-0">{problem}</p>}
-    {pending && <p role="status" className="mt-3 mb-0">Considering your goals, arranging furniture, and checking the result… Your current layout is kept.</p>}
+    {pending && <p role="status" className="mt-3 mb-0">Generating and checking the layout…</p>}
     {error && <p role="alert" className="review-uncertainty mt-3 mb-0">{error}</p>}
     {plan && <div className="recommendation-result">
 

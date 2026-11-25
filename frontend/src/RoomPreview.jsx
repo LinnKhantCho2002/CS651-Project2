@@ -15,8 +15,8 @@ function HeightInput({item,onChange}) {
     onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}}}/></label>;
 }
 
-export function RoomPreview({items,room,door,windows,selected,onSelect,onAppearance}) {
-  const host=useRef(null),engine=useRef(null),[ready,setReady]=useState(false),[failure,setFailure]=useState(false);
+export function RoomPreview({items,room,door,windows,selected,onSelect,onAppearance,onUnavailable}) {
+  const host=useRef(null),engine=useRef(null),[ready,setReady]=useState(false);
   const [localId,setLocalId]=useState(null);
   const item=items.find(i=>i.id===(selected??localId))||items[0];
   const pick=id=>{setLocalId(id);onSelect?.(id);};
@@ -26,14 +26,21 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
     import('./room-scene.js').then(({mountScene})=>{
       if(disposed)return;
       engine.current=mountScene(host.current,id=>pickRef.current(id));setReady(true);
-    }).catch(()=>{if(!disposed)setFailure(true);});
+    }).catch(()=>{if(!disposed)onUnavailable();});
     return ()=>{disposed=true;engine.current?.dispose();engine.current=null;};
   },[]);
-  useEffect(()=>{if(ready)engine.current.update({items,room,door,windows});},[ready,items,room,door,windows]);
+  useEffect(()=>{
+    if (!ready) return;
+    try {
+      engine.current.update({items,room,door,windows});
+    } catch {
+      onUnavailable();
+    }
+  },[ready,items,room,door,windows]);
   useEffect(()=>{if(ready)engine.current.select(item?.id);},[ready,item?.id]);
   const form=appearance(item);
   return <section className="room-preview" aria-label="3D room preview">
-    <div className="room-model" ref={host}>{!ready&&<p role="status">{failure?'3D could not open. Use the floor plan to continue.':'Opening 3D view…'}</p>}</div>
+    <div className="room-model" ref={host}>{!ready&&<p role="status">Opening 3D view…</p>}</div>
     <div className="camera-controls" aria-label="3D camera controls">
       <button type="button" disabled={!ready} onClick={()=>engine.current.turn(-Math.PI/6)} aria-label="Orbit left">↶</button>
       <button type="button" disabled={!ready} onClick={()=>engine.current.turn(Math.PI/6)} aria-label="Orbit right">↷</button>
@@ -48,14 +55,20 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
       <option value="">Automatic ({furnitureStyles[appearance({...item,furnitureStyle:undefined}).style][0]})</option>
       {Object.entries(furnitureStyles).map(([key,[label]])=><option key={key} value={key}>{label}</option>)}</select></label>
       <HeightInput item={item} onChange={patch=>onAppearance(item.id,patch)}/></>}</div>
-    <p className="small muted mb-0">{item.name} · {furnitureStyles[form.style][0]} · {form.height} m {item.height==null?'illustrative height':'entered height'}. Furniture details are illustrative.</p>
+    <p className="small muted mb-0">{item.name} · {furnitureStyles[form.style][0]} · {form.height} m {item.height==null?'default model height':'entered height'}.</p>
   </section>;
 }
 
-export function RoomViews({children,...props}) {
-  const [view,setView]=useState('plan');
-  return <><div className="room-view-switch" aria-label="Room view">
-    <button type="button" aria-pressed={view==='plan'} onClick={()=>setView('plan')}>2D floor plan</button>
-    <button type="button" aria-pressed={view==='model'} onClick={()=>setView('model')}>3D preview</button>
-  </div>{view==='model'?<RoomPreview {...props}/>:children}</>;
+export function RoomViews({children,view:editorView,onViewChange,...props}) {
+  const [localView,setLocalView]=useState('model');
+  const [unavailable,setUnavailable]=useState(false);
+  const view=editorView ?? localView;
+  const setView=onViewChange ?? setLocalView;
+  function choose(next) {setUnavailable(false);setView(next);}
+  function showFloorPlan() {setUnavailable(true);setView('plan');}
+  return <><div className="room-view-switch" role="group" aria-label="Room view">
+    <button type="button" aria-pressed={view==='model'} onClick={()=>choose('model')}>3D view</button>
+    <button type="button" aria-pressed={view==='plan'} onClick={()=>choose('plan')}>2D floor plan</button>
+  </div>{unavailable && <p role="status">The 3D view could not load. Your floor plan is open.</p>}
+  {view==='model'?<RoomPreview {...props} onUnavailable={showFloorPlan}/>:children}</>;
 }

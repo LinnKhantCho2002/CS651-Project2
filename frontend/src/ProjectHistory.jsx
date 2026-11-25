@@ -88,7 +88,7 @@ export function ProjectHistory({hasDraft, onFirstEmpty, getDraft, onOpen, onNew,
   }
   const locked = !!(busy || confirm || disabled);
   return <section className="panel project-history" aria-labelledby="projects-title">
-    <div className="eyebrow">YOUR PROJECTS</div><h2 id="projects-title">My saved layouts</h2>
+    <h2 id="projects-title">My saved layouts</h2>
     <p className="muted">Save your current room as a project. Open a saved project to edit it or select its version history.</p>
     <form onSubmit={save} className="project-form">
       {hasDraft&&<><label className="form-label">Project name<input className="form-control" maxLength={80} required value={name} onChange={event => setName(event.target.value)} disabled={locked} /></label>

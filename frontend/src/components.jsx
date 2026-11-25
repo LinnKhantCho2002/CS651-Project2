@@ -25,7 +25,7 @@ export function Navigation({active}) {
     </nav>
   </>;
 }
-export function Footer(){return <footer className="footer"><div className="container d-flex justify-content-between flex-wrap gap-2"><span>Roomwise / Small changes. Better living.</span><a href="privacy.html">Privacy and photo access</a><span>Roomwise / Make space for what matters.</span></div></footer>}
+export function Footer(){return <footer className="footer"><div className="container d-flex justify-content-between flex-wrap gap-2"><span>Roomwise</span><a href="privacy.html">Privacy and photo access</a></div></footer>}
 export function PageHeading({eyebrow,title,children}){return <div className="page-intro"><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{children&&<p className="muted mb-0">{children}</p>}</div>}
 export function StatCard({label,value}){return <div className="panel"><div className="stat-label">{label}</div><div className="stat">{value}</div></div>}
 export function WorkspaceCard({item,onToggle}){return <article className="panel work-card"><div><span className="card-tag">{item.category}</span></div><h3>{item.title}</h3><p className="muted">{item.description}</p><button className={'btn '+(item.saved?'btn-primary':'btn-outline-primary')} aria-pressed={item.saved} onClick={()=>onToggle(item.id)}>{item.saved?'Idea saved':'Save idea'}</button></article>}

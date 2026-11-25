@@ -122,9 +122,9 @@ export function VoiceBriefRecorder({onChange, onActive, disabled = false}) {
   }
   const busy = ['reading','requesting', 'recording', 'finishing'].includes(phase);
   return <section className="panel voice-brief" aria-labelledby="voice-title">
-    <div className="eyebrow">YOUR VOICE BRIEF</div><h2 id="voice-title">Tell us what you want to change.</h2>
-    <p className="muted">Describe how you use the room, furniture to keep, and what would make it work better. Record 1 second to 2 minutes.</p>
-    {!supported && <p role="status">Voice recording needs a supported browser and a secure connection. Try Chrome or Safari over HTTPS, or localhost.</p>}
+    <h2 id="voice-title">Voice brief</h2>
+    <p className="muted">Record up to two minutes or upload a voice memo. Describe what you want to move and which pieces should stay in place.</p>
+    {!supported && <p role="status">Microphone recording is unavailable in this browser. You can upload a voice memo instead.</p>}
     <div className="photo-actions">
       {!busy && <button className="btn btn-primary" disabled={disabled || !supported} onClick={start}>{clip ? 'Record again' : 'Record voice brief'}</button>}
       {!busy && <label className="btn btn-outline-primary mb-0">Choose a voice memo<input className="visually-hidden" aria-label="Choose a voice memo" type="file" accept=".m4a,audio/mp4" disabled={disabled} onChange={chooseRecording}/></label>}

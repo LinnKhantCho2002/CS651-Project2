@@ -60,12 +60,12 @@ export function PlanHistoryScreen({projectId, projectName, getDraft, disabled, o
   }
   const locked = !!busy || disabled;
   return <section className="panel plan-history" aria-labelledby="plan-history-title">
-    <div className="eyebrow">SAVED PLAN VERSIONS</div><h2 id="plan-history-title">Plan versions{projectId ? ` — ${projectName}` : ''}</h2>
+    <h2 id="plan-history-title">Plan versions{projectId ? ` — ${projectName}` : ''}</h2>
     {!projectId ? <p>Save a project or open one above to view and save its plan versions.</p> : <>
-      <p className="muted">Each save keeps a new snapshot and updates your current project. Earlier versions stay unchanged. Updating the project alone does not create a version.</p>
+      <p className="muted">Save a version to keep a copy of the current arrangement. Each version has its own floor plan and moving checklist.</p>
       <form className="project-form" onSubmit={save}><label className="form-label">Version label (optional)<input className="form-control" maxLength={80} value={label} disabled={locked} onChange={event => setLabel(event.target.value)} placeholder="For example, Work corner" /></label><button className="btn btn-primary" disabled={locked}>{busy === 'saving' ? 'Saving version…' : 'Save plan version'}</button></form>
       <div className="project-list-heading"><h3>Saved versions</h3><button className="btn btn-outline-primary btn-sm" disabled={locked} onClick={() => refresh()}>Refresh plan history</button></div>
-      {busy && <p role="status">{busy === 'saving' ? 'Saving a new version…' : busy === 'opening' ? 'Opening the saved snapshot…' : 'Loading plan history…'}</p>}
+      {busy && <p role="status">{busy === 'saving' ? 'Saving a new version…' : busy === 'opening' ? 'Opening version…' : 'Loading plan history…'}</p>}
       {!busy && !error && !plans.length && <p>No plan versions saved yet. Your existing project layout is still available.</p>}
       {plans.length > 0 && <ol className="plan-version-list">{plans.map(plan => <li key={plan.id}><div><strong>{title(plan)}</strong><p className="small muted"><time dateTime={plan.createdAt}>{date(plan.createdAt)}</time> · {plan.itemCount} items · {plan.source === 'suggestion' ? 'AI suggestion' : 'Manual layout'}</p></div><button className="btn btn-outline-primary" disabled={locked} onClick={() => view(plan.id)} aria-label={`View plan version ${plan.number}`}>View version</button></li>)}</ol>}
       {cursor && <button className="btn btn-outline-primary" disabled={locked} onClick={() => refresh(false)}>Load older versions</button>}
