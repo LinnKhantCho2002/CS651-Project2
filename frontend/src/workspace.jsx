@@ -53,7 +53,7 @@ function FrontMark({item,facing,clip}) {
  return <g clipPath={`url(#${clip})`} pointerEvents="none" aria-label={`Front toward ${facing.direction} of plan`}>
    <g transform={`translate(${cx} ${cy}) rotate(${toward-180})`}>
      {seat && <rect x={-width/2} y={-depth/2} width={width} height={depth*.14} fill="#17362c" opacity=".32"/>}
-     <path transform={`translate(0 ${depth*.33})`} d={`M${-tip} ${-tip*.65} L0 ${tip*.8} L${tip} ${-tip*.65} Z`} fill="#17362c" stroke="#fff" strokeWidth="1.2"/>
+     <path transform={`translate(0 ${depth*.33})`} d={`M${-tip*.3} ${-tip*1.4} H${tip*.3} V${-tip*.35} H${tip} L0 ${tip} L${-tip} ${-tip*.35} H${-tip*.3} Z`} fill="#17362c" stroke="#fff" strokeWidth="1.2"/>
    </g></g>;
 }
 function FurnitureItem({item,facing,selected,editable,onSelect,onMove,example,svgRef,marker,markerSize}){
