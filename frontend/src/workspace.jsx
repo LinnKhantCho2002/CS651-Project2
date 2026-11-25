@@ -1,6 +1,7 @@
 import {furnitureFacing,bearingOf,directionOf} from '../../shared/furniture-facing.js';
 import {RoomViews} from './RoomPreview.jsx';
-import {keepAppearance} from '../../shared/furniture-appearance.js';
+import {rotationFrame,normalizeAngle} from '../../shared/layout-geometry.js';
+import {keepAppearance,appearance} from '../../shared/furniture-appearance.js';
 import {OutlineEditor} from './OutlineEditor.jsx';
 import {WindowMarks} from './RoomOpenings.jsx';
 import {reportFailure, track} from './telemetry.js';
@@ -41,10 +42,24 @@ function NumericField({label,value,onChange,min=.2,max=8,step=.05,disabled=false
  const[draft,setDraft]=useState(String(value));useEffect(()=>setDraft(String(value)),[value]);
  return <label className="dimension-field"><span>{label}</span><input className="form-control" type="number" step={step} min={min} max={max} value={draft} disabled={disabled} onBlur={()=>{const n=Number(draft);if(!draft||!Number.isFinite(n)||n<min||n>max)setDraft(String(value))}} onChange={e=>{setDraft(e.target.value);const n=e.target.valueAsNumber;if(Number.isFinite(n)&&n>=min&&n<=max)onChange(round(n))}}/></label>;
 }
+function FrontMark({item,facing,clip}) {
+ const frame=rotationFrame(item),toward=bearingOf(facing.direction);
+ const local=normalizeAngle(toward-item.angle),sideways=local===90 || local===270;
+ const depth=(sideways?item.width:item.depth)*100,width=(sideways?item.depth:item.width)*100;
+ const cx=(frame.ox+(frame.c*item.width-frame.s*item.depth)/2)*100;
+ const cy=(frame.oy+(frame.s*item.width+frame.c*item.depth)/2)*100;
+ const seat=['sofa','armchair','chair'].includes(appearance(item).style);
+ const tip=Math.min(6,depth*.095,width*.12);
+ return <g clipPath={`url(#${clip})`} pointerEvents="none" aria-label={`Front toward ${facing.direction} of plan`}>
+   <g transform={`translate(${cx} ${cy}) rotate(${toward-180})`}>
+     {seat && <rect x={-width/2} y={-depth/2} width={width} height={depth*.14} fill="#17362c" opacity=".32"/>}
+     <path transform={`translate(0 ${depth*.33})`} d={`M${-tip} ${-tip*.65} L0 ${tip*.8} L${tip} ${-tip*.65} Z`} fill="#17362c" stroke="#fff" strokeWidth="1.2"/>
+   </g></g>;
+}
 function FurnitureItem({item,facing,selected,editable,onSelect,onMove,example,svgRef,marker,markerSize}){
- const drag=useRef(null);const[w,d]=size(item);const scale=100;
+ const drag=useRef(null),clip='front-'+useId().replace(/:/g,'');const[w,d]=size(item);const scale=100;
  const label=example&&item.id==='deskchair'?'Chair':item.name,labelLimit=Math.max(3,Math.floor(w*scale/5));
- const paint={fill:item.color,stroke:selected?'#233c32':'#ffffff',strokeWidth:selected?3:1};
+ const paint={id:clip+'-shape',fill:item.color,stroke:selected?'#233c32':'#ffffff',strokeWidth:selected?3:1};
  function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(svgRef.current.getScreenCTM().inverse())}
  function start(e){onSelect(item.id);if(!editable)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={point:point(e),x:item.x,y:item.y};}
  function move(e){if(!drag.current)return;const p=point(e),s=drag.current;onMove(item.id,{x:s.x+(p.x-s.point.x)/scale,y:s.y+(p.y-s.point.y)/scale})}
@@ -58,10 +73,9 @@ function FurnitureItem({item,facing,selected,editable,onSelect,onMove,example,sv
  {item.shape === 'round' ? <circle className="furniture-footprint" cx={w*scale/2} cy={w*scale/2} r={w*scale/2} {...paint}/>
   : example && !(item.angle%180) ? <rect className="furniture-footprint" width={w*scale} height={d*scale} rx={item.id==='coffee'?10:5} {...paint}/>
   : <polygon className="furniture-footprint" points={footprintVertices(item).map(([x,y])=>`${round(x*scale)},${round(y*scale)}`).join(' ')} {...paint}/>}
- {example&&!(item.angle%90)&&item.id==='sofa'&&w>.3&&d>.3&&<><rect x="7" y="8" width={w*scale-14} height={d*scale/2-12} rx="4" fill="#a4b39c"/><rect x="7" y={d*scale/2+3} width={w*scale-14} height={d*scale/2-11} rx="4" fill="#a4b39c"/></>}
  {example&&!(item.angle%90)&&item.id==='desk'&&<rect x={w*scale*.25} y={d*scale*.23} width={w*scale*.48} height={d*scale*.4} rx="2" fill="#365b49"/>}
  {example&&!(item.angle%90)&&item.id==='shelf'&&[.25,.5,.75].map(p=><path key={p} d={item.angle%180?`M2 ${d*scale*p}H${w*scale-2}`:`M${w*scale*p} 2V${d*scale-2}`} stroke="#8f7756" strokeWidth="2"/>)}
- {facing && <g aria-label={`Front toward ${facing.direction} of plan`} transform={`translate(${w*scale/2} ${d*scale/2}) rotate(${bearingOf(facing.direction)-180})`}><path d="M-3 0L0 4L3 0" transform={`translate(0 ${Math.min(w,d)*scale*.28})`} fill="none" stroke="#273e32" strokeWidth="1.7"/></g>}
+ {facing && <><defs><clipPath id={clip}><use href={`#${clip}-shape`}/></clipPath></defs><FrontMark item={item} facing={facing} clip={clip}/></>}
  {marker ? <text x={w*scale/2} y={d*scale/2} textAnchor="middle" dominantBaseline="central" fontSize={markerSize} fontWeight="700" fill="#1b3025">{marker}</text> : <text x={w*scale/2} y={d*scale/2+4} textAnchor="middle" className="furniture-label">{label.length>labelLimit?label.slice(0,labelLimit-1)+'…':label}</text>}
  </g>;
 }
