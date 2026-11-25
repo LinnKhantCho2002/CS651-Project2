@@ -130,7 +130,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
       <label className="review-check"><input type="checkbox" checked={geometry.door.confirmed} onChange={event => editDoor({confirmed: event.target.checked})} /> I checked the doorway clearance.</label>
     </fieldset>
     <div className="build-layout-action">
-      <div><h3>Build the room layout</h3><p className="muted">Use photo footprints or enter and confirm measurements. You can drag and rotate your furniture in the 2D plan. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
+      <div><h3>Build the room layout</h3><p className="muted">Use photo footprints or enter and confirm measurements. Drag furniture in 3D or on the floor plan. Use the rotation control to turn a piece. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
       <button className="btn btn-primary" disabled={disabled || !!buildProblem} onClick={onBuild}>{hasLayout ? layoutStale ? 'Update editable layout' : 'Rebuild starting layout' : 'Build editable layout'}</button>
       <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(photoPlacement).length} of ${inventory.length} items have photo placement estimates. Items with a known size and no photo position start in available space.`}</p>
     </div>

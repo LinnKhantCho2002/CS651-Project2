@@ -15,17 +15,23 @@ function HeightInput({item,onChange}) {
     onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}}}/></label>;
 }
 
-export function RoomPreview({items,room,door,windows,selected,onSelect,onAppearance,onUnavailable}) {
+export function RoomPreview({items,room,door,windows,selected,onSelect,onAppearance,onMove,fixedIds,onUnavailable}) {
   const host=useRef(null),engine=useRef(null),[ready,setReady]=useState(false);
   const [localId,setLocalId]=useState(null);
   const item=items.find(i=>i.id===(selected??localId))||items[0];
   const pick=id=>{setLocalId(id);onSelect?.(id);};
-  const pickRef=useRef(pick);pickRef.current=pick;
+  const interaction=useRef(null);
+  interaction.current={pick,onMove,fixedIds};
   useEffect(()=>{
     let disposed=false;
     import('./room-scene.js').then(({mountScene})=>{
       if(disposed)return;
-      engine.current=mountScene(host.current,id=>pickRef.current(id));setReady(true);
+      engine.current=mountScene(host.current,{
+        onSelect:id=>interaction.current.pick(id),
+        canMove:id=>!!interaction.current.onMove && !interaction.current.fixedIds?.has(id),
+        onMove:(id,position)=>interaction.current.onMove?.(id,position)
+      });
+      setReady(true);
     }).catch(()=>{if(!disposed)onUnavailable();});
     return ()=>{disposed=true;engine.current?.dispose();engine.current=null;};
   },[]);
@@ -48,7 +54,7 @@ export function RoomPreview({items,room,door,windows,selected,onSelect,onAppeara
       <button type="button" disabled={!ready} onClick={()=>engine.current.zoom(1/1.2)} aria-label="Zoom out">−</button>
       <button type="button" disabled={!ready} onClick={()=>engine.current.home()}>Reset view</button>
     </div>
-    <p className="small muted">Drag to orbit. Scroll or pinch to zoom. Blue marks windows and tan marks doorway clearance.</p>
+    <p className="small muted">{onMove?'Drag furniture to move it. Drag empty space to orbit.':'Drag to orbit.'} Right-drag to pan. Use two fingers to pan or pinch to zoom. Blue marks windows and tan marks doorway clearance.</p>
     <div className="model-fields"><label>Furniture in 3D<select className="form-select" value={item.id} onChange={e=>pick(e.target.value)}>
       {items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
     {onAppearance&&<><label>Furniture style<select className="form-select" value={item.furnitureStyle??''} onChange={e=>onAppearance(item.id,{furnitureStyle:e.target.value||undefined})}>

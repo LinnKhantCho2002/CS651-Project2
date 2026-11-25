@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {SVGRenderer} from 'three/addons/renderers/SVGRenderer.js';
+import {clampItem} from '../../shared/layout-geometry.js';
 import {furnitureModel} from './furniture-model.js';
 
 function disposeTree(root) {
@@ -12,7 +13,7 @@ function cuboid(w,h,d,color,x,y,z) {
   const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color}));
   mesh.position.set(x,y,z);return mesh;
 }
-export function mountScene(host,onSelect) {
+export function mountScene(host,{onSelect,canMove,onMove}) {
   let renderer;
   try {
     renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
@@ -33,9 +34,10 @@ export function mountScene(host,onSelect) {
   sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.0005;scene.add(sun,sun.target);
   const camera=new THREE.OrthographicCamera(-5,5,5,-5,.01,500);
   const controls=new OrbitControls(camera,surface);
-  controls.enablePan=false;controls.minZoom=.45;controls.maxZoom=4;
+  controls.minZoom=.45;controls.maxZoom=4;
   controls.maxPolarAngle=Math.PI*.47;controls.minPolarAngle=.045;
   controls.zoomToCursor=false;
+  const roomCenter=new THREE.Vector3();
   let model=new THREE.Group(),objects=[],radius=4,roomKey='',selection;
   scene.add(model);
   function render(){renderer.render(scene,camera);}
@@ -48,7 +50,8 @@ export function mountScene(host,onSelect) {
     camera.updateProjectionMatrix();renderer.setSize(w,h);render();
   }
   function home(){
-    const center=controls.target;
+    const center=roomCenter;
+    controls.target.copy(center);
     camera.position.copy(center).add(new THREE.Vector3(-.85,.99,1.22).multiplyScalar(radius*2));
     camera.zoom=1;camera.updateProjectionMatrix();controls.update();render();
   }
@@ -68,7 +71,11 @@ export function mountScene(host,onSelect) {
     });
     render();
   }
+  let roomSize, furniture;
   function update({room,items,door,windows=[]}){
+    cancelGesture();
+    roomSize=room;
+    furniture=new Map(items.map(item=>[item.id,item]));
     scene.remove(model);disposeTree(model);model=new THREE.Group();scene.add(model);
     const w=room.width,d=room.depth;
     model.add(cuboid(w+.08,.09,d+.08,'#cebea3',w/2,-.057,d/2));
@@ -90,26 +97,110 @@ export function mountScene(host,onSelect) {
     sun.target.position.copy(center);sun.position.copy(center).addScaledVector(new THREE.Vector3(-1,2,1.25),radius*2);
     Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:radius*10});
     sun.shadow.camera.updateProjectionMatrix();
-    camera.position.add(center.clone().sub(controls.target));controls.target.copy(center);
+    const shift=center.clone().sub(roomCenter);
+    camera.position.add(shift);controls.target.add(shift);roomCenter.copy(center);
     if(key!==roomKey){roomKey=key;home();}
     controls.update();size();select(selection);
   }
-  const raycaster=new THREE.Raycaster();let press;
-  function down(e){press=[e.clientX,e.clientY];}
-  function up(e){
-    if(!press||Math.hypot(e.clientX-press[0],e.clientY-press[1])>4)return;
-    const rect=surface.getBoundingClientRect();if(!rect.width||!rect.height)return;
-    raycaster.setFromCamera(new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2),camera);
-    let hit=raycaster.intersectObjects(objects,true)[0]?.object;
-    while(hit&&!hit.userData.itemId)hit=hit.parent;
-    if(hit)onSelect(hit.userData.itemId);
+  const raycaster=new THREE.Raycaster();
+  const floor=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+  const floorPoint=new THREE.Vector3();
+  let gesture=null;
+  function pointRay(event) {
+    const rect=surface.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    raycaster.setFromCamera(new THREE.Vector2(
+      (event.clientX-rect.left)/rect.width*2-1,
+      1-(event.clientY-rect.top)/rect.height*2
+    ),camera);
+    return true;
   }
-  surface.addEventListener('pointerdown',down);surface.addEventListener('pointerup',up);
+  function pickedObject(event) {
+    if (!pointRay(event)) return null;
+    let object=raycaster.intersectObjects(objects,true)[0]?.object;
+    while (object && !object.userData.itemId) object=object.parent;
+    return object;
+  }
+  function finishGesture(restore) {
+    if (!gesture) return;
+    if (restore && gesture.position) {
+      gesture.object.position.copy(gesture.origin);
+      render();
+    }
+    gesture=null;
+    controls.enableRotate=true;
+    controls.enableZoom=true;
+    surface.style.cursor='grab';
+  }
+  function cancelGesture() {finishGesture(true);}
+  function down(event) {
+    if (!event.isPrimary) {cancelGesture();return;}
+    if (event.button!==0 || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const object=pickedObject(event);
+    if (!object) return;
+    const id=object.userData.itemId;
+    gesture={pointer:event.pointerId,id,object,startX:event.clientX,startY:event.clientY};
+    if (canMove(id) && raycaster.ray.intersectPlane(floor,floorPoint)) {
+      // OrbitControls still tracks the pointer so a second finger can take over for pinch zoom.
+      controls.enableRotate=false;
+      controls.enableZoom=false;
+      gesture.floorStart=floorPoint.clone();
+      gesture.origin=object.position.clone();
+      gesture.item=furniture.get(id);
+      surface.style.cursor='grabbing';
+      onSelect(id);
+    }
+  }
+  function move(event) {
+    if (!gesture) {
+      if (event.pointerType==='mouse' && !event.buttons) {
+        const object=pickedObject(event);
+        surface.style.cursor=object && canMove(object.userData.itemId)?'move':'grab';
+      }
+      return;
+    }
+    if (gesture.pointer!==event.pointerId) return;
+    const g=gesture;
+    if (!g.moved && Math.hypot(event.clientX-g.startX,event.clientY-g.startY)<4) return;
+    g.moved=true;
+    if (!g.origin || !pointRay(event) || !raycaster.ray.intersectPlane(floor,floorPoint)) return;
+    const {x,y}=clampItem({...g.item,
+      x:g.item.x+floorPoint.x-g.floorStart.x,
+      y:g.item.y+floorPoint.z-g.floorStart.z
+    },roomSize);
+    g.position={x,y};
+    g.object.position.set(g.origin.x+x-g.item.x,g.origin.y,g.origin.z+y-g.item.y);
+    render();
+  }
+  function up(event) {
+    if (gesture?.pointer!==event.pointerId) return;
+    move(event);
+    const {id,item,position,moved,origin}=gesture;
+    const changed=position && canMove(id) && (item.x!==position.x || item.y!==position.y);
+    finishGesture(!changed);
+    if (changed) onMove(id,position);
+    else if (!moved && !origin) onSelect(id);
+  }
+  function interrupted(event) {
+    if (event.pointerId===gesture?.pointer) cancelGesture();
+  }
+  surface.style.cursor='grab';
+  surface.addEventListener('pointerdown',down,true);
+  surface.addEventListener('pointermove',move);
+  surface.addEventListener('pointerup',up);
+  surface.addEventListener('pointercancel',interrupted);
+  surface.addEventListener('lostpointercapture',interrupted);
+  window.addEventListener('blur',cancelGesture);
   controls.addEventListener('change',render);
   const observer=new ResizeObserver(size);observer.observe(host);
   return {update,select,home,turn,zoom,dispose(){
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
-    surface.removeEventListener('pointerdown',down);surface.removeEventListener('pointerup',up);
+    surface.removeEventListener('pointerdown',down,true);
+    surface.removeEventListener('pointermove',move);
+    surface.removeEventListener('pointerup',up);
+    surface.removeEventListener('pointercancel',interrupted);
+    surface.removeEventListener('lostpointercapture',interrupted);
+    window.removeEventListener('blur',cancelGesture);
     disposeTree(model);sun.shadow.dispose();renderer.dispose?.();renderer.forceContextLoss?.();surface.remove();
   }};
 }

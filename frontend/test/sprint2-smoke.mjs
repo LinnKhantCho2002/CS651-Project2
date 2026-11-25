@@ -1,3 +1,4 @@
+import {furniturePoint} from './drag-in-room.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
@@ -624,10 +625,21 @@ async function run(engine, browserType, options) {
     await page.getByLabel('Furniture style').selectOption('desk');
     await page.getByLabel('Measured height (m)').fill('0.83');
     await page.getByLabel('Measured height (m)').press('Enter');
-    await button('Orbit left').click(); await button('Reset view').click();
+    await button('Orbit left').click();
+    const deskPoint = await furniturePoint(page,'fixture-desk');
+    const before3D = await page.locator('.position-readout').innerText();
+    await page.mouse.move(deskPoint.x,deskPoint.y);
+    await page.mouse.down();
+    await page.mouse.move(deskPoint.x+35,deskPoint.y-15,{steps:6});
+    await page.mouse.up();
+    const after3D = await page.locator('.position-readout').innerText();
+    assert.notEqual(after3D,before3D,'dragging the desk in the rotated 3D view must edit its position');
+    await button('Reset view').click();
     await button('2D floor plan').click();
     assert.equal(await editedPolygon.getAttribute('points'),tracedPoints);
     const secondPositions = await canvasPositions();
+    const draggedDesk = secondPositions.find(entry=>entry.id==='fixture-desk');
+    assert.equal(after3D,`Position: X ${draggedDesk.x.toFixed(2)} m · Y ${draggedDesk.y.toFixed(2)} m`);
     await savedView();
     await button('Save plan version').click(); await shown('Saved plan version 2.');
     await shown('This layout was edited after the suggestion.');
@@ -661,7 +673,7 @@ async function run(engine, browserType, options) {
     await button('Open this version in editor').click(); await button('Open saved version').click();
     await shown('Opened plan version 1.'); await useEditorPlan();
     assert.equal(writes, writesBeforeOpen, 'opening a version must not write to the project');
-    assert.equal(projects.get('legacy-project').project.items[0].x, versionOne.project.items[0].x + .1);
+    assert.equal(projects.get('legacy-project').project.items[0].x, draggedDesk.x);
     assert.equal((await canvasPositions())[0].x, versionOne.project.items[0].x);
     await savedView();
     await button('Save plan version').click(); await shown('Saved plan version 3.');
