@@ -399,7 +399,10 @@ async function run(engine, browserType, options) {
     }
     await editorView(); await goals.fill(correctedGoals.join('\n'));
     assert.equal(await goals.getAttribute('aria-invalid'), null);
-    await savedView(); await button('Save project').click(); await shown('Saved Fixture living room.');
+    await page.getByLabel('Room name', {exact:true}).fill('Fixture living room');
+    await button('Save room').click(); await shown('Saved room · Fixture living room');
+    assert.equal(new URL(page.url()).hash,'#editor');
+    await savedView(); await shown('Saved Fixture living room.');
     assert.equal(saveRequests, 1);
     assert.equal(projects.size, 1);
     const first = [...projects.values()][0].project;
@@ -419,7 +422,7 @@ async function run(engine, browserType, options) {
     assert.equal(selections.size, 1); assert.ok(!selections.has(previousSelection));
     await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
     await editorView();
-    await page.getByRole('link', {name: 'Save room', exact: true}).click();
+    await page.getByRole('link', {name: 'Versions and print', exact: true}).click();
     assert.equal(await page.getByRole('link', {name: 'My saved layouts', exact: true}).count(), 1);
     assert.equal(await page.getByRole('link', {name: 'Plan history', exact: true}).count(), 0);
     assert.equal(await page.getByText('SAVED IN THIS TAB', {exact: true}).count(), 0);
@@ -434,7 +437,13 @@ async function run(engine, browserType, options) {
     assert.equal(await page.locator('[data-item]').count(), 2);
     assert.equal(await page.locator('.sample-source').count(), 0);
     await savedView(); await page.getByLabel('Project name').fill('Renamed room');
-    await editorView(); await button('Move right').click(); await savedView(); await button('Update project').click(); await shown('Saved Renamed room.'); await editorView();
+    await editorView(); await button('Move right').click();
+    await page.route('**/api/projects/'+first.id, route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{message:'Save temporarily unavailable.'}})}),{times:1});
+    await button('Save changes').click(); await shown('Save temporarily unavailable.');
+    await shown('Unsaved layout changes');
+    await button('Save changes').click(); await shown('Saved room · Renamed room');
+    assert.equal(new URL(page.url()).hash,'#editor');
+    assert.ok(await button('Save changes').isDisabled());
     assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
     assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
     const panel = page.locator('.measurement-panel');

@@ -10,6 +10,8 @@ Sprint 1 now runs **October 26–November 1, 2026**, rescheduled on October 27 b
 
 Progress on every Project 2 deliverable is tracked in one pinned issue: **[Project 2 Deliverables tracker #46](https://github.com/LinnKhantCho2002/CS651-Project2/issues/46)**. Its checklist links each deliverable to the issues that complete it, and GitHub shows overall progress there. Deliverable issues carry the `deliverable` label ([filter](https://github.com/LinnKhantCho2002/CS651-Project2/issues?q=label%3Adeliverable)).
 
+For the remaining changes, push a feature branch and open a pull request against `main`. Link the component issue, describe the checks you ran, and request Sean’s review and merge.
+
 | Deliverable | Issues | Owner(s) |
 |---|---|---|
 | Issue board and sprint milestones | [Sprint 1](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/1) · Sprint 2 · [Sprint 3](https://github.com/LinnKhantCho2002/CS651-Project2/milestone/3) | Team |

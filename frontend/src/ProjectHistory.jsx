@@ -3,7 +3,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {workspaceApi} from './workspace-api.js';
 
 // The authenticated API is the only source of durable projects. Drafts stay in memory.
-export function ProjectHistory({hasDraft, onFirstEmpty, getDraft, onOpen, onNew, onSaved, dirty, mediaPending, onNameDirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
+export function ProjectHistory({inEditor, hasLayout, hasDraft, onFirstEmpty, getDraft, onOpen, onNew, onSaved, dirty, mediaPending, onNameDirty, disabled, refreshKey = 0, onBusy, onHistory, onRequirements, canGenerate}) {
   const [projects, setProjects] = useState([]), [currentId, setCurrentId] = useState(null), [name, setName] = useState('');
   const [savedName, setSavedName] = useState(''), [busy, setBusy] = useState('loading'), [error, setError] = useState('');
   const [message, setMessage] = useState(''), [confirm, setConfirm] = useState(null);
@@ -87,6 +87,25 @@ export function ProjectHistory({hasDraft, onFirstEmpty, getDraft, onOpen, onNew,
     if (action.type === 'new') startNew();
   }
   const locked = !!(busy || confirm || disabled);
+  // Keep the editor and library on the same save handler and request state.
+  if (inEditor) {
+    if (!hasLayout) return null;
+    return <section className="editor-save-bar" aria-label="Save room layout">
+      <form id="editor-room-save" onSubmit={save}>
+        <div>
+          {(!currentId || name !== savedName) && <label>Room name<input required maxLength={80} className="form-control"
+            value={name} disabled={locked} onChange={event=>setName(event.target.value)}/></label>}
+          {currentId && <p role="status">{unsaved ? 'Unsaved layout changes' : `Saved room · ${savedName}`}</p>}
+          {mediaPending && <small>Selected photos and audio stay in this session until analyzed.</small>}
+        </div>
+        <div className="action-buttons">
+          {currentId && <a href="#saved" onClick={()=>{onHistory();requestAnimationFrame(()=>document.getElementById('plan-history-title')?.scrollIntoView());}}>Versions and print</a>}
+          <button className="btn btn-primary" disabled={locked || (!!currentId && !unsaved)}>{busy==='saving'?'Saving…':currentId?'Save changes':'Save room'}</button>
+        </div>
+      </form>
+      {error && <p className="review-uncertainty" role="alert">{error}</p>}
+    </section>;
+  }
   return <section className="panel project-history" aria-labelledby="projects-title">
     <h2 id="projects-title">My saved layouts</h2>
     <p className="muted">Save your current room as a project. Open a saved project to edit it or select its version history.</p>
