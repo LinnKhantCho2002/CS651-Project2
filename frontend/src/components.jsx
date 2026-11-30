@@ -1,6 +1,8 @@
 import React from 'react';
+export const homeUrl = 'https://cs651-roomwise-lcho-fd7932e.s3.us-east-1.amazonaws.com/index.html';
+
 export function Navigation({active}) {
-  const pages = [['Home','index.html'], ['About','about.html'], ['Contact','contact.html'], ['App','app.html'], ['Login','login.html']];
+  const pages = [['Home',homeUrl], ['About','about.html'], ['Contact','contact.html'], ['App','app.html'], ['Login','login.html']];
   function skipNavigation(event) {
     // The planner uses the URL fragment to switch views. Preserve the open view.
     event.preventDefault();
@@ -10,7 +12,7 @@ export function Navigation({active}) {
     <a className="skip-link" href="#main-content" onClick={skipNavigation}>Skip to content</a>
     <nav className="navbar navbar-expand-md" aria-label="Main navigation">
       <div className="container">
-        <a className="navbar-brand" href="index.html"><span className="brand-icon">R</span>Roomwise</a>
+        <a className="navbar-brand" href={homeUrl}><span className="brand-icon" aria-hidden="true">R</span>Roomwise</a>
         <button className="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav"
           aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation"><span className="navbar-toggler-icon"/></button>
         <div className="collapse navbar-collapse" id="mainNav">

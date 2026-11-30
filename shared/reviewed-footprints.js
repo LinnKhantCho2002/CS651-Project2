@@ -32,9 +32,14 @@ export function shapedFootprint(size, shape, diameter) {
   return {shape, width: size.width, depth: size.depth};
 }
 
+// A placeholder gives an unscaled furnishing a visible, editable footprint.
+function placeholderFootprint(room) {
+  return {width: Math.min(0.8, room.width), depth: Math.min(0.8, room.depth)};
+}
+
 export function reviewedFootprint(entry, room) {
   if (!entry) return null;
-  const photo = entry.customFootprint || photoFootprint(entry, room);
+  const photo = entry.customFootprint || photoFootprint(entry, room) || (room.scaleMode === 'estimated' && placeholderFootprint(room));
   const measured = entry.dimensions;
   if (!measured) return shapedFootprint(photo && {...photo,...entry.measuredAxes}, entry.shape, entry.diameter);
   if (!measured.confirmed || !validMeasurements(measured)) return null;

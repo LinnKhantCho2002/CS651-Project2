@@ -192,3 +192,24 @@ test('camera headings are optional, unique, and belong to a selected photo', asy
   assert.equal(accepts([{id:'a',wall:'top'},{id:'a',wall:'right'}]),false);
   assert.equal(accepts([{id:'a',wall:'unknown'}]),false);
 });
+
+test('device photos and an optional typed goal use one photo analysis and no audio call', async t => {
+  const {request, calls} = await fixture(t);
+  for (const goal of [undefined, 'Leave the window clear']) {
+    const form = new FormData();
+    form.append('metadata', JSON.stringify({photoSelection:{itemIds:['p1']}, goal}));
+    form.append('photo', new Blob([Buffer.from([137,80,78,71,13,10,26,10])]), 'sample.png');
+    const response = await request('/analyses', {method:'POST', body:form});
+    assert.equal(response.status,201);
+    const {analysis} = await response.json();
+    assert.deepEqual(analysis.audio.goals,goal ? [goal] : []);
+    assert.equal(analysis.audio.transcript,'');
+  }
+  assert.equal(calls.filter(([kind])=>kind==='model-photo').length,2);
+  assert.equal(calls.some(([kind])=>kind==='model-audio' || kind==='photo'),false);
+  const invalid = new FormData();
+  invalid.append('metadata',JSON.stringify({photoSelection:{itemIds:['p1']}}));
+  invalid.append('photo',new Blob(['unsupported'],{type:'image/jpeg'}),'example.jpg');
+  assert.equal((await request('/analyses',{method:'POST',body:invalid})).status,415);
+  assert.equal(calls.filter(([kind])=>kind==='reserve').length,2);
+});

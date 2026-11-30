@@ -114,5 +114,31 @@ export function PhotoImportPanel({onSelectionChange, disabled = false}) {
     try {await cancel({announce: false}); await release(importedSelection.current); await apiRequest('/api/photos/connection', {method: 'DELETE'}); importedSelection.current = null; clearPreviews(); setConnection({connected: false}); setMessage('Photos disconnected from Roomwise.');}
     catch (error) {reportFailure('photos', error);setMessage(error.message);} finally {setBusy(false);}
   }
-  return <section className="panel photo-import" aria-labelledby="photo-import-title"><h2 id="photo-import-title">Room photos</h2><p className="muted">Choose up to 12 still photos from Google Photos. Choose one wall to be the top of your plan. Take overlapping views from different corners with a shared landmark such as a window. Label the wall you faced if you know it. With no labels, the wall ahead in the first photo sets the top of the plan when it can be identified.</p><p><strong>Google Photos: </strong>{!user ? 'Sign in first' : !photosConfigured ? 'Unavailable' : !connection ? 'Checking connection…' : connection.connected ? 'Connected' : 'Not connected'}</p><div className="photo-actions">{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={disabled || busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={disabled || busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={() => cancel()}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">Photo import is currently unavailable.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Loading selected photos…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}<label className="form-label w-100">Wall faced in this photo<select className="form-select" disabled={disabled || busy} value={photo.wall || ''} onChange={e=>labelView(photo.id,e.target.value)}><option value="">Unsure</option>{['top','right','bottom','left'].map(wall=><option key={wall} value={wall}>{wall[0].toUpperCase()+wall.slice(1)} wall</option>)}</select></label></figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">These photos will be used when you choose Analyze room.</p>}</section>;
+  async function importDevice(event) {
+    const files = Array.from(event.target.files);
+    event.target.value = '';
+    if (!files.length) return;
+    if (files.length > 3 || files.some(file => file.size > 7 * 1024 * 1024)) {
+      setMessage('Choose up to three photos, each 7 MB or smaller.'); return;
+    }
+    setBusy(true);
+    const pending = cancel({announce:false}), ticket = generation.current;
+    const next = files.map(file => ({id:crypto.randomUUID(), filename:file.name, file, url:URL.createObjectURL(file)}));
+    try {
+      await pending;
+      await Promise.all(next.map(async item => {
+        const image = new Image(); image.src = item.url; await image.decode();
+      }));
+      if (ticket !== generation.current) return;
+      release(importedSelection.current); importedSelection.current = null;
+      clearPreviews(); previews.current = next.map(item => item.url); setPhotos(next);
+      onSelectionChange({items:next}); setMessage(''); track('photos_selected');
+    } catch {
+      if (ticket === generation.current) setMessage('This photo could not be opened. Try a JPEG, PNG or WebP.');
+    } finally {
+      for (const item of next) if (!previews.current.includes(item.url)) URL.revokeObjectURL(item.url);
+      if (ticket === generation.current) setBusy(false);
+    }
+  }
+  return <section className="panel photo-import" aria-labelledby="photo-import-title"><h2 id="photo-import-title">Start with a room photo.</h2><p>A single photo is enough to start.</p><div className="photo-actions"><label className="device-picker">Upload from device<input type="file" aria-label="Upload from device" accept="image/jpeg,image/png,image/webp" multiple disabled={disabled || busy} onChange={importDevice}/></label>{!user ? <a className="btn btn-primary" href="login.html">Sign in to import photos</a> : <><button className="btn btn-primary" disabled={disabled || busy || !photosConfigured} onClick={connection?.connected ? choose : connect}>{busy ? 'Please wait…' : connection?.connected ? 'Choose room photos' : 'Connect Google Photos'}</button>{connection?.connected && <button className="btn btn-outline-primary" disabled={disabled || busy} onClick={disconnect}>Disconnect Photos</button>}</>}{selection && <><a className="btn btn-outline-primary" href={selection.pickerUri} target="_blank" rel="noopener noreferrer">Open Google Photos</a><button className="btn btn-light" onClick={() => cancel()}>Cancel selection</button></>}</div>{!photosConfigured && user && <p className="app-note mt-3">Google Photos is unavailable. You can upload from your device.</p>}{message && <p className="mt-3 mb-0" role="status">{message}</p>}{phase === 'loading' && <p role="status">Loading selected photos…</p>}<div className="photo-grid">{photos.map(photo => <figure key={photo.id}><img src={photo.url} alt={photo.filename} onError={() => setMessage('This photo format cannot be previewed in this browser. Try a JPEG or PNG image.')} /><figcaption>{photo.filename}<details><summary>Photo orientation (optional)</summary><label className="form-label w-100">Wall faced in this photo<select className="form-select" disabled={disabled || busy} value={photo.wall || ''} onChange={e=>labelView(photo.id,e.target.value)}><option value="">Unsure</option>{['top','right','bottom','left'].map(wall=><option key={wall} value={wall}>{wall[0].toUpperCase()+wall.slice(1)} wall</option>)}</select></label></details></figcaption></figure>)}</div>{photos.length > 0 && <p className="app-note">These photos will be used when you choose Analyze room.</p>}</section>;
 }

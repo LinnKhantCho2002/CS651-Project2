@@ -122,11 +122,11 @@ export function VoiceBriefRecorder({onChange, onActive, disabled = false}) {
   }
   const busy = ['reading','requesting', 'recording', 'finishing'].includes(phase);
   return <section className="panel voice-brief" aria-labelledby="voice-title">
-    <h2 id="voice-title">Voice brief</h2>
-    <p className="muted">Record up to two minutes or upload a voice memo. Describe what you want to move and which pieces should stay in place.</p>
+    <h3 id="voice-title">Voice brief</h3>
+    <p className="muted">Record or upload up to two minutes about what you’d like to change.</p>
     {!supported && <p role="status">Microphone recording is unavailable in this browser. You can upload a voice memo instead.</p>}
     <div className="photo-actions">
-      {!busy && <button className="btn btn-primary" disabled={disabled || !supported} onClick={start}>{clip ? 'Record again' : 'Record voice brief'}</button>}
+      {!busy && <button className="btn btn-outline-primary" disabled={disabled || !supported} onClick={start}>{clip ? 'Record again' : 'Record voice brief'}</button>}
       {!busy && <label className="btn btn-outline-primary mb-0">Choose a voice memo<input className="visually-hidden" aria-label="Choose a voice memo" type="file" accept=".m4a,audio/mp4" disabled={disabled} onChange={chooseRecording}/></label>}
       {phase === 'reading' && <span role="status">Reading your voice memo…</span>}
       {phase === 'recording' && <button className="btn btn-primary" onClick={finish}>Stop recording</button>}
@@ -137,6 +137,6 @@ export function VoiceBriefRecorder({onChange, onActive, disabled = false}) {
     </div>
     {clip && <audio className="voice-playback" controls src={clip.url} aria-label="Play your recorded voice brief" />}
     {message && <p className="mt-3 mb-0" role="status">{message}</p>}
-    <p className="app-note mb-0 mt-3">The recording stays in this page until you choose Analyze room. Removing it or signing out clears it.</p>
+    <p className="app-note mb-0 mt-3">Your memo stays in this browser until you choose Analyze room.</p>
   </section>;
 }

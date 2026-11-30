@@ -33,8 +33,8 @@ const buildResult = await build({
     // that engine exercise the unchanged review/editor and persistence flow;
     // Chrome still records and validates real encoded synthetic audio.
     builder.onLoad({filter: /workspace\.jsx$/}, async args => ({loader: 'jsx', resolveDir: join(root, 'frontend/src'),
-      contents: (await readFile(args.path, 'utf8')).replace(' function buildLayout() {',
-        ' window.seedFixtureAnalysis = value => {setAnalysis(value);setReview(startReview(value,room));};\n function buildLayout() {'),
+      contents: (await readFile(args.path, 'utf8')).replace(' function buildLayout(nextReview = review, freshAnalysis = false) {',
+        ' window.seedFixtureAnalysis = value => {setStep("layout");setAnalysis(value);setReview(startReview(value,room));};\n function buildLayout(nextReview = review, freshAnalysis = false) {'),
     }));
     builder.onResolve({filter: /^\.\/auth\.jsx$/}, () => ({path: 'isolated-auth', namespace: 'fixture'}));
     builder.onLoad({filter: /.*/, namespace: 'fixture'}, () => ({loader: 'jsx', resolveDir: join(root, 'frontend/src'), contents: `
@@ -220,6 +220,14 @@ async function run(engine, browserType, options) {
       }});
     }, engine === 'webkit');
     const button = name => page.getByRole('button', {name, exact: true});
+    async function expand(selector) {
+      const details=page.locator(selector).first();
+      if (!await details.evaluate(element=>element.open)) await details.locator(':scope > summary').click();
+    }
+    const reviewDetails=async()=>{
+      await expand('.review-disclosure'); await expand('.analysis-review > details');
+    };
+    const sizeControls=()=>expand('.measurement-panel > details');
     const savedView = () => page.getByRole('link', {name: 'My saved layouts', exact: true}).click();
     const editorView = () => page.getByRole('link', {name: 'Room editor', exact: true}).click();
     const valueEquals = async (locator, expected) => {
@@ -242,12 +250,15 @@ async function run(engine, browserType, options) {
     await button('Start my first room').click();
     assert.equal(await page.locator('.sample-source, #room-canvas-section').count(),0);
     const nativeRecording = await page.evaluate(() => !!(globalThis.isSecureContext && navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder));
-    await button('Choose room photos').click(); await shown('1 room photo imported');
+    await button('Choose room photos').click(); await page.locator('.brief-photos img').waitFor();
     assert.equal(selections.size, 1);
-    assert.ok(await button('Analyze room').isDisabled());
+    assert.ok(await button('Analyze room').isEnabled());
     await savedView(); await button('Start my first room').click(); await shown('Replace this draft?');
-    await button('Cancel').click(); await editorView(); await shown('1 room photo imported');
+    await button('Cancel').click(); await editorView(); await page.locator('.brief-photos img').waitFor();
+    await button('← Room photo').click(); await expand('.photo-grid details');
     await page.getByLabel('Wall faced in this photo').selectOption('right');
+    await expand('.room-brief-step details'); await expand('.room-brief-step details:has(input[type=checkbox])');
+    await page.getByLabel('Review furniture and measurements before building').check();
     const audio = page.locator('audio');
     const memoDir = await mkdtemp(join(tmpdir(), 'roomwise-memo-'));
     try {
@@ -262,19 +273,19 @@ async function run(engine, browserType, options) {
     await button('Record voice brief').click(); await shown('Microphone access was denied');
     await page.evaluate(() => {window.fixtureMicDenied = false;});
     await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000}).catch(async error => {console.error(engine, await page.locator('.voice-brief').innerText()); throw error;});
-    await page.getByLabel('Recording duration 0:01', {exact: true}).waitFor();
+    await page.getByLabel('Recording duration 0:02', {exact: true}).waitFor();
     await button('Stop recording').click(); await shown('Your voice brief is ready');
     await audio.evaluate(async element => {element.muted = true; await element.play(); element.pause();});
     assert.ok(await page.evaluate(() => window.fixtureTracks.every(track => track.readyState === 'ended')));
-    expireNextPicker = true;
-    await button('Choose room photos').click(); await shown('Photo selection timed out');
+    expireNextPicker = true; await button('← Room photo').click();
+    await button('Choose room photos').click(); await shown('Photo selection timed out'); await button('Keep selected photos').click();
     assert.ok(await button('Analyze room').isEnabled()); assert.equal(await page.locator('.photo-grid img').count(), 1);
     const firstClip = await audio.getAttribute('src');
     assert.ok(await page.evaluate(async url => (await (await fetch(url)).blob()).size > 0, firstClip));
-    await button('Remove recording').click(); assert.ok(await button('Analyze room').isDisabled());
+    await button('Remove recording').click(); assert.ok(await button('Analyze room').isEnabled());
     assert.equal(await audio.count(), 0);
     assert.ok(await page.evaluate(async url => {try {await fetch(url); return false;} catch {return true;}}, firstClip));
-    await button('Record voice brief').click(); await page.getByLabel('Recording duration 0:01', {exact: true}).waitFor();
+    await button('Record voice brief').click(); await page.getByLabel('Recording duration 0:02', {exact: true}).waitFor();
     await button('Stop recording').click(); await shown('Your voice brief is ready');
     await page.evaluate(() => {window.fixtureAnalysisMode = 'unavailable';});
     await button('Analyze room').click(); await shown('Photo and voice analysis is not available yet');
@@ -284,14 +295,14 @@ async function run(engine, browserType, options) {
     await page.evaluate(() => {window.fixtureAnalysisMode = 'success';});
     await button('Analyze room').click(); await shown('Analyzing your photos and voice brief');
     await button('Cancel analysis').click(); assert.equal(polls, 0);
-    await button('Analyze room').click(); await shown('Review furniture and measurements');
+    await button('Analyze room').click(); await page.getByRole('heading',{name:'Review furniture and measurements',exact:true}).waitFor();
     assert.equal(polls, 1);
     } else {
       const seeded = responseAnalysis('fixture-seeded-analysis'); analyses.set(seeded.id, 'alpha');
       await page.evaluate(value => window.seedFixtureAnalysis(value), seeded);
-      await shown('Review furniture and measurements');
+      await page.getByRole('heading',{name:'Review furniture and measurements',exact:true}).waitFor();
     }
-    await shown('The doorway is partially hidden.');
+    await reviewDetails(); await shown('The doorway is partially hidden.');
     await page.getByLabel('Furniture 1', {exact: true}).fill('Standing desk');
     await page.getByLabel('Furniture 1 width (m)', {exact: true}).fill('1.6');
     await page.getByLabel('Furniture 1 depth (m)', {exact: true}).fill('0.7');
@@ -314,6 +325,7 @@ async function run(engine, browserType, options) {
     assert.equal(writes, 0, 'a new analyzed draft still needs its first layout build');
     await button('Build editable layout').click(); await shown('Room dimensions and inventory');
     const useEditorPlan = () => page.locator('#room-canvas-section').getByRole('button',{name:'2D floor plan',exact:true}).click();
+    assert.equal(await button('2D floor plan').getAttribute('aria-pressed'),'true'); await button('3D view').click();
     await page.getByRole('img',{name:'Interactive 3D room model'}).waitFor();
     assert.equal(await button('3D view').getAttribute('aria-pressed'),'true');
     await useEditorPlan();
@@ -324,6 +336,7 @@ async function run(engine, browserType, options) {
     const doorway = canvas.getByLabel('Confirmed doorway clearance').locator('rect');
     assert.equal(await doorway.getAttribute('x'), '560');
     assert.equal(await doorway.getAttribute('y'), '360');
+    await reviewDetails(); await sizeControls();
     // Reset must not silently discard a pending doorway measurement edit.
     await page.getByLabel('Door area X (m)', {exact: true}).fill('4.6');
     assert.equal(await page.getByLabel('I checked the doorway clearance.').isChecked(), false);
@@ -358,7 +371,7 @@ async function run(engine, browserType, options) {
     await page.waitForFunction(() => Number(document.querySelector('[data-item="fixture-desk"]').dataset.x) !== 4);
     assert.notEqual(Number(await desk.getAttribute('data-x')), 4);
     const editedX = await desk.getAttribute('data-x');
-    await page.getByLabel('Furniture 1', {exact: true}).fill('Updated desk');
+    await reviewDetails(); await page.getByLabel('Furniture 1', {exact: true}).fill('Updated desk');
     await shown('Your review has changed.');
     assert.equal(await desk.getAttribute('data-x'), editedX);
     await savedView(); await button('Save project').click(); await shown('The review has changed. Update your editable layout'); await editorView();
@@ -366,8 +379,8 @@ async function run(engine, browserType, options) {
     assert.equal(await desk.getAttribute('data-x'), editedX);
     page.once('dialog', dialog => dialog.accept()); await button('Update editable layout').click();
     assert.equal(Number(await desk.getAttribute('data-x')), 3.9);
-    await page.getByLabel('Room width (m)', {exact: true}).fill('7');
-    await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '7');
+    await expand('.measurement-panel > details:last-child'); await page.getByLabel('Room width (m)', {exact: true}).fill('7');
+    await reviewDetails(); await valueEquals(page.getByLabel('Confirmed room width (m)', {exact: true}), '7');
     assert.equal(await page.getByLabel('I checked the room dimensions.').isChecked(), false);
     assert.ok(await button('Update editable layout').isDisabled());
     await button('Reset layout').click();
@@ -389,15 +402,15 @@ async function run(engine, browserType, options) {
       [[...correctedGoals, 'One more goal'].join('\n'), 'Room goals can have at most 30 lines.'],
       ['x'.repeat(1001), 'Room goals can have at most 1,000 characters per line.'],
     ]) {
-      await editorView(); await goals.fill(input);
-      await page.locator('.analysis-review').getByText(message, {exact: true}).waitFor();
+      await editorView(); await reviewDetails(); await goals.fill(input);
+      await page.locator('.analysis-review').getByText(message, {exact: true}).first().waitFor();
       assert.equal(await goals.getAttribute('aria-invalid'), 'true');
       assert.equal(await goals.evaluate(field => document.getElementById(field.getAttribute('aria-describedby'))?.textContent), message);
       await savedView(); await button('Save project').click();
       await page.getByRole('alert').getByText(message, {exact: true}).waitFor();
       assert.equal(saveRequests, 0, 'invalid voice edits must not send a project save request');
     }
-    await editorView(); await goals.fill(correctedGoals.join('\n'));
+    await editorView(); await reviewDetails(); await goals.fill(correctedGoals.join('\n'));
     assert.equal(await goals.getAttribute('aria-invalid'), null);
     await page.getByLabel('Room name', {exact:true}).fill('Fixture living room');
     await button('Save room').click(); await shown('Saved room · Fixture living room');
@@ -417,12 +430,12 @@ async function run(engine, browserType, options) {
     assert.equal(first.items.length, 2); assert.equal(first.layout.source, 'photo-estimate');
     assert.equal(first.layout.startingItems[0].x, 3.9);
     assert.deepEqual(first.layout.door, {x: 5.2, y: 3.2, width: .8, depth: .8});
-    await editorView(); const [previousSelection] = selections.keys();
-    await button('Choose room photos').click(); await shown('1 room photo imported');
+    await editorView(); await button('Change room photos').click(); const [previousSelection] = selections.keys();
+    await button('Choose room photos').click(); await page.locator('.brief-photos img').waitFor();
     assert.equal(selections.size, 1); assert.ok(!selections.has(previousSelection));
-    await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
+    await button('← Room photo').click(); await button('Disconnect Photos').click(); await shown('Photos disconnected from Roomwise.'); assert.equal(selections.size, 0);
     await editorView();
-    await page.getByRole('link', {name: 'Versions and print', exact: true}).click();
+    await button('Return to current layout').click(); await page.getByRole('link', {name: 'Versions and print', exact: true}).click();
     assert.equal(await page.getByRole('link', {name: 'My saved layouts', exact: true}).count(), 1);
     assert.equal(await page.getByRole('link', {name: 'Plan history', exact: true}).count(), 0);
     assert.equal(await page.getByText('SAVED IN THIS TAB', {exact: true}).count(), 0);
@@ -430,10 +443,10 @@ async function run(engine, browserType, options) {
     await editorView();
     await page.setViewportSize({width: 390, height: 844});
     await mobileFits();
-    await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
+    await reviewDetails(); await page.locator('.analysis-review').screenshot({path: join(output, `${engine}-review-fixture.png`)});
     await page.reload(); await savedView(); await button('Open Fixture living room').click(); await shown('Editing Fixture living room.');
     await useEditorPlan();
-    await valueEquals(page.getByLabel('Furniture 1', {exact: true}), 'Updated desk');
+    await reviewDetails(); await valueEquals(page.getByLabel('Furniture 1', {exact: true}), 'Updated desk');
     assert.equal(await page.locator('[data-item]').count(), 2);
     assert.equal(await page.locator('.sample-source').count(), 0);
     await savedView(); await page.getByLabel('Project name').fill('Renamed room');
@@ -447,7 +460,7 @@ async function run(engine, browserType, options) {
     assert.equal(projects.size, 1); assert.equal([...projects.values()][0].project.name, 'Renamed room');
     assert.notEqual([...projects.values()][0].project.items.find(i => i.id === 'fixture-desk').x, first.items.find(i => i.id === 'fixture-desk').x);
     const panel = page.locator('.measurement-panel');
-    await panel.locator('summary').click();
+    await sizeControls(); await expand('.measurement-panel details details');
     await panel.getByLabel('Left wall (m)').fill('1.24');
     await panel.getByLabel('Top wall (m)').fill('0.35');
     await panel.getByLabel('I measured both wall distances.').check();
@@ -456,7 +469,7 @@ async function run(engine, browserType, options) {
     assert.ok(await button('Rotate 90°').isDisabled());
     await desk.focus(); await page.keyboard.press('ArrowRight');
     assert.equal(await desk.getAttribute('data-x'),'1.24');
-    if (!await panel.getByLabel('Left wall (m)').isVisible()) await panel.locator('summary').click();
+    if (!await panel.getByLabel('Left wall (m)').isVisible()) {await sizeControls(); await expand('.measurement-panel details details');}
     await mobileFits();
     await panel.screenshot({path:join(output,engine+'-fixed-editor.png')});
     await savedView(); await button('Save plan version').click(); await shown('Saved plan version 1.');
@@ -476,7 +489,7 @@ async function run(engine, browserType, options) {
     assert.equal(await desk.getAttribute('data-x'),'1.24');
     assert.ok(await button('Move right').isDisabled());
     await page.evaluate(() => {window.fixtureMicDenied = false;});
-    if (nativeRecording) {await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000});}
+    if (nativeRecording) {await button('Change room photos').click(); await button('Choose room photos').click(); await page.locator('.brief-photos img').waitFor(); await expand('.room-brief-step details'); await button('Record voice brief').click(); await button('Stop recording').waitFor({timeout: 8000});}
     await button('Sign out').click(); await page.waitForURL('**/login.html');
     await missingText('Review furniture and measurements'); assert.equal(await audio.count(), 0);
     await page.evaluate(() => sessionStorage.setItem('isolated-account','beta')); await page.goto(url+'/app.html#saved'); await savedView(); await shown('You haven’t saved any projects yet.');
@@ -512,7 +525,7 @@ async function run(engine, browserType, options) {
     assert.deepEqual(legacySaved.items, legacyProject.items); assert.deepEqual(legacySaved.room, legacyProject.room);
     assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
     await button('Move right').click(); await button('Rotate 90°').click();
-    await page.getByLabel('Width (m)', {exact: true}).fill('1.75');
+    await sizeControls(); await page.getByLabel('Width (m)', {exact: true}).fill('1.75');
     legacySaved = await saveExisting();
     const legacyEdits = [{...legacyProject.items[0], x: 1.33, width: 1.75, angle: 180}, legacyProject.items[1]];
     assert.deepEqual(legacySaved.items, legacyEdits); assert.equal(Object.hasOwn(legacySaved, 'layout'), false);
@@ -521,7 +534,7 @@ async function run(engine, browserType, options) {
     assert.equal(Number(await page.locator('[data-item="fixture-desk"]').getAttribute('data-x')), 1.33);
     await savedView(); await shown('Plan versions — Legacy renamed room');
     await editorView(); assert.deepEqual((await saveExisting()).items, legacyEdits);
-    assert.ok(await button('Rebuild starting layout').isDisabled(), 'legacy sizes do not become confirmed measurements automatically');
+    await reviewDetails(); assert.ok(await button('Rebuild starting layout').isDisabled(), 'legacy sizes do not become confirmed measurements automatically');
     for (const [index, item] of legacyEdits.entries()) {
       await page.getByLabel(`Furniture ${index + 1} width (m)`, {exact: true}).fill(String(item.width));
       await page.getByLabel(`Furniture ${index + 1} depth (m)`, {exact: true}).fill(String(item.depth));
@@ -615,7 +628,7 @@ async function run(engine, browserType, options) {
     await page.getByRole('link', {name: 'Room editor', exact: true}).click();
     await button('Move right').click();
     await useEditorPlan();
-    await button('Edit outline').click();
+    await sizeControls(); await button('Edit outline').click();
     await button('Trace new outline').click();
     assert.equal(await button('Apply outline').isDisabled(),true);
     const board = page.locator('.outline-board');
@@ -721,7 +734,7 @@ async function run(engine, browserType, options) {
     await savedView(); await button('New project').click(); await shown('Started a new room draft.');
     await page.evaluate(value => window.seedFixtureAnalysis(value), responseAnalysis('fresh-after-legacy'));
     await savedView(); await page.getByLabel('Project name').fill('Fresh draft'); await editorView();
-    await page.getByLabel('Confirmed room width (m)',{exact:true}).fill('6'); await page.getByLabel('Confirmed room depth (m)',{exact:true}).fill('4');
+    await reviewDetails(); await page.getByLabel('Confirmed room width (m)',{exact:true}).fill('6'); await page.getByLabel('Confirmed room depth (m)',{exact:true}).fill('4');
     await page.getByLabel('I checked the room dimensions.').check();
     await page.getByLabel('I checked the doorway clearance.').check();
     const beforeFreshSave = writes;

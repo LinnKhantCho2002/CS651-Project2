@@ -11,7 +11,7 @@ export function suggestionSignature(draft) {
 export function planningProblem(draft) {
   const {room, items, review} = draft || {};
   if (!review) return 'Analyze and review your room before requesting a suggestion.';
-  if (!validRoom(room) || !review.geometry?.confirmed || !review.geometry.door?.confirmed) return 'Confirm the room dimensions and doorway clearance first.';
+  if (!validRoom(room) || !review.geometry?.door || (review.geometry.scaleMode !== 'estimated' && (!review.geometry.confirmed || !review.geometry.door.confirmed))) return 'Confirm the room dimensions and doorway clearance first.';
   if (room.width !== review.geometry.width || room.depth !== review.geometry.depth) return 'Update the reviewed room dimensions to match the editor before requesting a suggestion.';
   if (!validDoor(review.geometry.door, room)) return 'The confirmed doorway area must fit inside the room.';
   if (!Array.isArray(items) || !items.length || items.length > 20) return 'Suggestions support between 1 and 20 furniture items.';
@@ -21,7 +21,7 @@ export function planningProblem(draft) {
   const inventory = new Map(review.inventory?.map(entry => [entry.id, entry]));
   if (inventory.size !== items.length) return 'Update the editable layout to match the reviewed furniture.';
   const remaining = items.find(item => {
-    const source = reviewedFootprint(inventory.get(item.id), room);
+    const source = reviewedFootprint(inventory.get(item.id), review.geometry);
     return !source || source.shape !== item.shape || source.width !== item.width || source.depth !== item.depth || !sameOutline(source.outline, item.outline);
   });
   if (remaining) return `Review the photo footprint or confirm the width and depth of ${remaining.name}, then update the editable layout before requesting a suggestion.`;
