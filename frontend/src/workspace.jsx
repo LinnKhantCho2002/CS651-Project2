@@ -369,7 +369,7 @@ function Workspace({example}){
    {photos&&<button className="btn btn-outline-primary" onClick={()=>setStep('brief')}>Keep selected photos</button>}
  </section>
  <section hidden={step!=='brief'} className="panel room-brief-step">
-   <button className="btn btn-link" disabled={lockedInputs||recordingActive} onClick={()=>setStep('photo')}>← Room photo</button>
+   <button className="btn btn-link back-to-photo" disabled={lockedInputs||recordingActive} onClick={()=>setStep('photo')}>← Room photo</button>
    <div className="brief-columns"><div><h2>What would you like to change?</h2><p>Continue with your photo, or add a goal.</p>
    <details className="editor-disclosure" key={'goal-'+inputEpoch}><summary>Add a goal (optional)</summary>
    <label className="form-label w-100">Type your goal<textarea className="form-control" disabled={lockedInputs} maxLength={1000} value={goal} onChange={e=>setGoal(e.target.value)}/></label>
@@ -390,9 +390,9 @@ function Workspace({example}){
  <nav className="workspace-tabs" aria-label="Room planner views"><a href="#editor" aria-current={view==='editor'?'page':undefined} className={view==='editor'?'active':''}><span aria-hidden="true" className="nav-icon">⌗</span>Room editor</a><a href="#saved" aria-current={view==='saved'?'page':undefined} className={view==='saved'?'active':''}><span aria-hidden="true" className="nav-icon">▤</span>My saved layouts</a></nav>
  {view==='editor'&&user&&items.length>0&&<div className="studio-shortcuts"><button onClick={()=>{setStep(photos?'brief':'photo');requestAnimationFrame(()=>scrollToSection('room-inputs'))}}>Photos and brief</button><button onClick={()=>scrollToSection('recommendation-title')}>Layout suggestions</button></div>}
  <div className="studio-account">{example?<a className="btn btn-primary" href="login.html">Plan my room</a>:<SessionBar beforeLeave={()=>!hasUnsaved || window.confirm('Sign out and discard unsaved inputs and edits?')}/>}<a className="studio-privacy" href="privacy.html">Privacy and photo access</a></div></aside>
- <main id="main-content" tabIndex={-1} className="editor-app studio-main">
+ <main id="main-content" tabIndex={-1} className={'editor-app studio-main'+(user && view==='editor' && step!=='layout' ? ' capture-active' : '')}>
  <header className="editor-heading"><div><h1>{example?'Explore the example room':view==='saved'?'Your rooms':projectName||'Plan your room'}</h1>
- <p>{view==='saved'?'Projects and saved arrangements':items.length?room.width.toFixed(2)+' × '+room.depth.toFixed(2)+(review?.geometry.scaleMode==='estimated' && !review.geometry.confirmed ? ' m (estimated)' : ' m')+'  ·  '+items.length+' furniture pieces':'Choose a photo to begin.'}</p></div>
+ {(view==='saved'||items.length>0)&&<p>{view==='saved'?'Projects and saved arrangements':room.width.toFixed(2)+' × '+room.depth.toFixed(2)+(review?.geometry.scaleMode==='estimated' && !review.geometry.confirmed ? ' m (estimated)' : ' m')+'  ·  '+items.length+' furniture pieces'}</p>}</div>
  </header>
  {user&&<ProjectHistory inEditor={view==='editor'} hasLayout={items.length>0&&step==='layout'} onFirstEmpty={()=>{location.hash='editor'; setView('editor')}} hasDraft={!!(items.length || review)} onHistory={()=>{location.hash='saved';setView('saved')}} onBusy={setProjectBusy} refreshKey={versionEpoch} getDraft={getDraft} onOpen={loadProject} onNew={destination=>loadProject(null,destination)} onSaved={(savedAt,project)=>{setSavedRevision(savedAt);setProjectName(project.name);setCurrentProjectId(project.id);rememberRequirements(project,review)}} onRequirements={project=>rememberRequirements(project,review)} canGenerate={!!review} onNameDirty={setNameDirty} mediaPending={mediaPending} dirty={revision!==savedRevision} disabled={!!progress||planningBusy||historyBusy}/>}
  <div className="saved-workspace" hidden={view!=='saved'}>
