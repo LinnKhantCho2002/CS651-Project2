@@ -12,6 +12,7 @@ import React,{useEffect,useRef,useState,useId,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
 
+import {homeUrl} from './components.jsx';
 import {AuthProvider, SessionBar, useSession} from './auth.jsx';
 import {PhotoImportPanel} from './PhotoImportPanel.jsx';
 import {VoiceBriefRecorder} from './VoiceBriefRecorder.jsx';
@@ -386,7 +387,7 @@ function Workspace({example}){
  {review&&step==='layout'&&<details className="editor-disclosure review-disclosure" open={!items.length || layoutStale || analysis?.id !== layoutContext?.analysisId && !!analysis}><summary>Room review</summary><AnalysisReviewPanel analysis={analysis} review={review} photos={photos} onChange={value=>{setReview(value);markDirty()}} onBuild={buildLayout} hasLayout={!!layoutContext||preserveExistingLayout} layoutStale={layoutStale} disabled={!!progress||planningBusy||historyBusy}/></details>}</div>;
  const scrollToSection=id=>document.getElementById(id)?.scrollIntoView({block:'start'});
  return <div className="studio-shell"><a className="skip-link" href="#main-content" onClick={event=>{event.preventDefault();document.getElementById('main-content')?.focus()}}>Skip to content</a>
- <aside className="studio-nav"><a href="index.html" className="studio-brand"><span aria-hidden="true" className="studio-mark"/>Roomwise</a>
+ <aside className="studio-nav"><a href={homeUrl} className="studio-brand"><span aria-hidden="true" className="studio-mark"/>Roomwise</a>
  <nav className="workspace-tabs" aria-label="Room planner views"><a href="#editor" aria-current={view==='editor'?'page':undefined} className={view==='editor'?'active':''}><span aria-hidden="true" className="nav-icon">⌗</span>Room editor</a><a href="#saved" aria-current={view==='saved'?'page':undefined} className={view==='saved'?'active':''}><span aria-hidden="true" className="nav-icon">▤</span>My saved layouts</a></nav>
  {view==='editor'&&user&&items.length>0&&<div className="studio-shortcuts"><button onClick={()=>{setStep(photos?'brief':'photo');requestAnimationFrame(()=>scrollToSection('room-inputs'))}}>Photos and brief</button><button onClick={()=>scrollToSection('recommendation-title')}>Layout suggestions</button></div>}
  <div className="studio-account">{example?<a className="btn btn-primary" href="login.html">Plan my room</a>:<SessionBar beforeLeave={()=>!hasUnsaved || window.confirm('Sign out and discard unsaved inputs and edits?')}/>}<a className="studio-privacy" href="privacy.html">Privacy and photo access</a></div></aside>
