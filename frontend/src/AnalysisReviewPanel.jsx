@@ -2,7 +2,7 @@ import {detectedFixture} from '../../shared/photo-evidence.js';
 import {StartingPosition} from './StartingPosition.jsx';
 import {RoomOpenings} from './RoomOpenings.jsx';
 import React, {useId} from 'react';
-import {layoutProblem} from './room-layout.js';
+import {layoutProblem, withEstimatedScale} from './room-layout.js';
 import {photoFootprint, photoPlacement, validMeasurements} from '../../shared/reviewed-footprints.js';
 
 const voiceFields = [['goals', 'Room goals'], ['retain', 'Furniture to keep'], ['changes', 'Changes to make'], ['priorities', 'Priorities'], ['measurements', 'Spoken measurements']];
@@ -28,8 +28,7 @@ function roomReviewProblem({geometry, inventory, audio}) {
   const {width, depth, door} = geometry;
   if (!inventory.every(item => item.name.trim())) return 'Name or remove each furniture entry before saving.';
   if (inventory.some(item => item.dimensions && ![item.dimensions.width, item.dimensions.depth].every(value => Number.isFinite(value) && value > 0 && value <= 20))) return 'Enter furniture dimensions greater than zero and at most 20 meters.';
-  if (!audio.goals.some(goal => goal.trim())) return 'Add at least one room goal before saving.';
-  if (!geometry.confirmed || !door.confirmed) return 'Confirm the room dimensions and doorway area before saving the reviewed analysis.';
+  if (geometry.scaleMode !== 'estimated' && (!geometry.confirmed || !door.confirmed)) return 'Confirm the room dimensions and doorway area before saving the reviewed analysis.';
   if (!(width >= .2 && width <= 20 && depth >= .2 && depth <= 20)) return 'Enter room dimensions between 0.2 and 20 meters.';
   if (!(door.x >= 0 && door.y >= 0 && door.width > 0 && door.depth > 0 && door.x + door.width <= width + 1e-9 && door.y + door.depth <= depth + 1e-9)) return 'The confirmed doorway area must fit inside the room.';
   return '';
@@ -58,13 +57,23 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
   const wallByPhoto = new Map(review.photoViews?.map(({id,wall})=>[id,wall]));
   const photoNames = new Map(sourcePhotos.map(item => [item.id, item.filename]));
   const problem = roomReviewProblem(review), buildProblem = layoutProblem(review);
+  const estimate = withEstimatedScale(review);
+  const estimateProblem = layoutProblem(estimate);
+  const showQuickBuild = !hasLayout && geometry.scaleMode !== 'estimated' && (!geometry.confirmed || !geometry.door.confirmed);
   function editItem(id, patch) {onChange({...review, inventory: inventory.map(item => item.id === id ? {...item, ...patch} : item)});}
   function editVoice(key, value) {onChange({...review, audio: {...audio, [key]: value}});}
   function editRoom(patch) {onChange({...review, geometry: {...geometry, confirmed: false, ...patch}});}
   function editDoor(patch) {onChange({...review, geometry: {...geometry, door: {...geometry.door, confirmed: false, ...patch}}});}
   return <section className="panel analysis-review" aria-labelledby="review-title">
     <h2 id="review-title">Review furniture and measurements</h2>
-    <p className="muted">Check the furniture list and transcript. Confirm the room dimensions and doorway clearance before building the layout.</p>
+    <p className="muted">{inventory.length} furniture {inventory.length === 1 ? 'piece' : 'pieces'} in your review.</p>
+    {showQuickBuild && <div className="estimate-start">
+      <h3>Start without measurements</h3>
+      <p>Explore a {estimate.geometry.width} × {estimate.geometry.depth} m draft with a provisional doorway. Pieces without a photo size use a placeholder. You can adjust these later.</p>
+      <button type="button" className="btn btn-primary" disabled={disabled || !!estimateProblem} onClick={() => onBuild(estimate)}>Build with estimates</button>
+      {estimateProblem && <p role="status">{estimateProblem}</p>}
+    </div>}
+    <details className="editor-disclosure" open={!showQuickBuild}><summary>Review details and measurements</summary>
     {analysis?.photo.uncertainties.length > 0 && <div className="review-uncertainty"><strong>Check these observations</strong><ul className="mb-0">{analysis.photo.uncertainties.map((note, index) => <li key={index}>{note}</li>)}</ul></div>}
     {sourcePhotos.length > 0 && <div className="photo-grid">{sourcePhotos.map(p=><figure key={p.id}><img src={p.url} alt={p.filename}/><figcaption>{p.filename}</figcaption></figure>)}</div>}
     <div className="review-grid">
@@ -81,7 +90,7 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
             ? photo?.outline ? 'Photo outline scaled to your confirmed measurements.' : 'Rectangular footprint from your confirmed measurements.'
             : item.dimensions ? 'Confirm the edited width and depth to use them.'
               : photo ? photo.outline ? 'Footprint outline and size estimated from the photo.' : item.shape === 'rectangle' ? 'Rectangular footprint estimated from the photo.' : 'Only the outer bounds are estimated. Trace the perimeter in the editor.'
-                : 'Enter and confirm the width and depth to place this item.';
+                : geometry.scaleMode === 'estimated' ? 'Uses a placeholder until you enter a size.' : 'Enter and confirm the width and depth to place this item.';
           return <div className="review-item" key={item.id}>
           <label className="form-label w-100">Furniture {index + 1}<input className="form-control" maxLength={100} value={item.name} onChange={event => editItem(item.id, {name: event.target.value})} /></label>
           <label className="form-label w-100">Placement or size notes<textarea className="form-control" rows={2} maxLength={1000} value={item.observation || ''} onChange={event => editItem(item.id, {observation: event.target.value})} /></label>
@@ -134,9 +143,10 @@ export function AnalysisReviewPanel({analysis, review, photos, onChange, onBuild
     </fieldset>
     <div className="build-layout-action">
       <div><h3>Build the room layout</h3><p className="muted">Use photo footprints or enter and confirm measurements. Drag furniture in 3D or on the floor plan. Use the rotation control to turn a piece. {hasLayout && 'Building again replaces your current canvas edits.'}</p></div>
-      <button className="btn btn-primary" disabled={disabled || !!buildProblem} onClick={onBuild}>{hasLayout ? layoutStale ? 'Update editable layout' : 'Rebuild starting layout' : 'Build editable layout'}</button>
+      <button className="btn btn-primary" disabled={disabled || !!buildProblem} onClick={() => onBuild(review)}>{hasLayout ? layoutStale ? 'Update editable layout' : 'Rebuild starting layout' : 'Build editable layout'}</button>
       <p className="app-note mb-0" role="status">{buildProblem || `${inventory.filter(photoPlacement).length} of ${inventory.length} items have photo placement estimates. Items with a known size and no photo position start in available space.`}</p>
     </div>
     {problem && <p className="app-note mt-3 mb-0" role="status">{problem}</p>}
+    </details>
   </section>;
 }

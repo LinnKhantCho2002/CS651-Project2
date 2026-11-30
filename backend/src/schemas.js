@@ -44,7 +44,7 @@ export const audioSchema = z.strictObject({transcript: text(12000), goals: lines
 const dimension = z.number().min(.2).max(20);
 const distance = z.number().min(0).max(20);
 const wallWindow = z.strictObject({wall:z.enum(['top','right','bottom','left']), offset:distance, length:z.number().positive().max(20)});
-const geometry = z.strictObject({windows:z.array(wallWindow).max(12).optional(), width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
+const geometry = z.strictObject({scaleMode: z.literal('estimated').optional(), windows:z.array(wallWindow).max(12).optional(), width: dimension, depth: dimension, confirmed: z.boolean(), door: z.strictObject({x: distance, y: distance, width: z.number().positive().max(20), depth: z.number().positive().max(20), confirmed: z.boolean()})});
 const room = z.strictObject({width: dimension, depth: dimension});
 const layoutItems = z.array(z.strictObject({id: identifier, name: text(120), x: distance, y: distance,
   width: z.number().positive().max(20), depth: z.number().positive().max(20), angle: z.number().int().min(0).max(359),
@@ -72,7 +72,7 @@ export const projectSchema = z.strictObject({
       if (anchorProblem(entry, geometry) || !atAnchor(start, entry.anchor) || (entry.fixed && !atAnchor(item, entry.anchor)))
         ctx.addIssue({code:'custom', message:'Starting positions and fixed fixtures must match the reviewed room'});
     }
-    if (!validWindows(geometry.windows, geometry) || !geometry.confirmed || !door.confirmed || door.x + door.width > geometry.width + 1e-9 || door.y + door.depth > geometry.depth + 1e-9 || !audio.goals.some(goal => goal.trim()) || inventory.some(item => !item.name.trim())) ctx.addIssue({code: 'custom', message: 'Review and confirm room information before saving'});
+    if (!validWindows(geometry.windows, geometry) || (geometry.scaleMode !== 'estimated' && (!geometry.confirmed || !door.confirmed)) || door.x + door.width > geometry.width + 1e-9 || door.y + door.depth > geometry.depth + 1e-9 || inventory.some(item => !item.name.trim())) ctx.addIssue({code: 'custom', message: 'Review and confirm room information before saving'});
   }
   for (const items of [value.items, value.review?.inventory || []]) {
     if (new Set(items.map(item => item.id)).size !== items.length) ctx.addIssue({code: 'custom', message: 'Duplicate identifiers'});
@@ -106,7 +106,7 @@ export const recommendationSchema = z.strictObject({id: identifier, room, items:
   steps: lines, tradeoffs: lines, unmetGoals: z.array(text(1200)).max(30), cautions: lines,
   model: text(120), createdAt: z.iso.datetime()}).refine(hasValidExplanationLinks);
 export const planVersionSaveSchema = z.strictObject({requestId: identifier, label: z.string().trim().max(80).default(''), project: projectSchema});
-export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512), itemIds: z.array(sourceId).min(1).max(12), views:photoViews.optional()}), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)})}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length).refine(({photoSelection}) => {
+export const metadataSchema = z.strictObject({photoSelection: z.strictObject({sessionId: z.string().min(1).max(512).optional(), itemIds: z.array(sourceId).min(1).max(12), views:photoViews.optional()}), goal: z.string().trim().max(1000).optional(), audio: z.strictObject({durationMs: z.number().min(1000).max(120000)}).optional()}).refine(value => new Set(value.photoSelection.itemIds).size === value.photoSelection.itemIds.length).refine(({photoSelection}) => {
   const views = photoSelection.views || [];
   return views.every(view => photoSelection.itemIds.includes(view.id));
 });

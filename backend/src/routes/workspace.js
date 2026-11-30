@@ -5,10 +5,17 @@ import {ApiError} from '../errors.js';
 import {metadataSchema, projectSchema, validate} from '../schemas.js';
 import {validateAudio} from '../services/media.js';
 
+function deviceImage({buffer: bytes}) {
+  if (bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return {bytes, mimeType: 'image/png'};
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return {bytes, mimeType: 'image/jpeg'};
+  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return {bytes, mimeType: 'image/webp'};
+  throw new ApiError(415, 'MODEL_IMAGE_TYPE', 'Upload a JPEG, PNG or WebP room photo.');
+}
+
 export function workspaceRoutes({config, photos, store, model, telemetry, readAudio = validateAudio}) {
   const router = Router(); let active = false;
   // Authentication runs before multipart parsing; only one bounded upload is active.
-  const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 12000, parts: 2}}).single('audio');
+  const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: 10 * 1024 * 1024, files: 4, fields: 1, fieldSize: 12000, parts: 6}}).fields([{name: 'audio', maxCount: 1}, {name: 'photo', maxCount: 3}]);
   const uploadAudio = (req, res, next) => {
     if (active) return next(new ApiError(429, 'ANALYSIS_BUSY', 'Another analysis is running. Try again shortly.'));
     if (!config.model?.enabled || !config.databaseEnabled) return next(new ApiError(503, 'ANALYSIS_NOT_CONFIGURED', 'Room analysis is not configured yet.'));
@@ -16,7 +23,7 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
     req.releaseAnalysis = () => {if (!released) {released = true; active = false;}};
     res.once('close', req.releaseAnalysis);
     upload(req, res, error => {
-      if (error) {req.releaseAnalysis(); return next(new ApiError(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400, 'INVALID_UPLOAD', 'Use one voice recording under 10 MB and the selected room photos.'));}
+      if (error) {req.releaseAnalysis(); return next(new ApiError(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400, 'INVALID_UPLOAD', 'Choose up to three device photos (7 MB each) and an optional voice memo under 10 MB.'));}
       next();
     });
   };
@@ -25,12 +32,18 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 100000);
     const cancel = () => {if (!res.writableFinished) controller.abort();}; res.once('close', cancel);
     try {
-      let metadata; try {metadata = JSON.parse(req.body?.metadata);} catch {throw new ApiError(400, 'INVALID_METADATA', 'Choose room photos and record a voice brief first.');}
+      let metadata; try {metadata = JSON.parse(req.body?.metadata);} catch {throw new ApiError(400, 'INVALID_METADATA', 'Choose a room photo first.');}
       metadata = validate(metadataSchema, metadata);
-      const audio = await readAudio(req.file), images = []; let total = 0;
-      for (const id of metadata.photoSelection.itemIds) {
+      const selection = metadata.photoSelection;
+      const uploads = req.files?.photo || [];
+      const audioFile = req.files?.audio?.[0];
+      if (Boolean(metadata.audio) !== Boolean(audioFile)) throw new ApiError(400, 'INVALID_AUDIO', 'Attach the selected voice memo again.');
+      if (selection.sessionId ? uploads.length > 0 : uploads.length !== selection.itemIds.length) throw new ApiError(400, 'INVALID_PHOTOS', 'Choose one photo source per analysis.');
+      const audio = audioFile ? await readAudio(audioFile) : null;
+      const images = []; let total = 0;
+      for (const [index, id] of selection.itemIds.entries()) {
         if (controller.signal.aborted) throw new ApiError(504, 'ANALYSIS_TIMEOUT', 'Analysis took too long or was canceled. Try again.');
-        const image = await photos.image(req.user.uid, metadata.photoSelection.sessionId, id);
+        const image = selection.sessionId ? await photos.image(req.user.uid, selection.sessionId, id) : deviceImage(uploads[index]);
         if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(image.mimeType)) throw new ApiError(415, 'MODEL_IMAGE_TYPE', 'Select JPEG, PNG, WebP, HEIC or HEIF room photos for analysis.');
         total += image.bytes.length;
         if (image.bytes.length > 7 * 1024 * 1024 || total > 24 * 1024 * 1024) throw new ApiError(413, 'MODEL_IMAGE_LIMIT', 'Select fewer or smaller room photos (7 MB each, 24 MB total).');
@@ -41,15 +54,17 @@ export function workspaceRoutes({config, photos, store, model, telemetry, readAu
       await store.reserveAnalysis(req.user.uid);
       const {photo, voice} = await telemetry.withGeminiCalls(req, async recordCall => {
         const photo = await model.photo(images, controller.signal, req.requestId, recordCall);
-        const voice = await model.audio(audio, controller.signal, req.requestId, recordCall);
+        const voice = audio ? await model.audio(audio, controller.signal, req.requestId, recordCall) :
+          {transcript: '', goals: [], retain: [], changes: [], priorities: [], measurements: []};
+        if (audio && !voice.transcript.trim()) throw new ApiError(422, 'NO_SPEECH', 'No clear speech was heard. Remove the memo or record it again.');
+        if (metadata.goal) voice.goals = [metadata.goal, ...voice.goals.filter(goal => goal !== metadata.goal)].slice(0, 30);
         return {photo, voice};
       });
-      if (!voice.transcript.trim()) throw new ApiError(422, 'NO_SPEECH', 'No clear speech was heard. Record your room goals again.');
       const analysis = {id: randomUUID(), status: 'completed', photo, ...(metadata.photoSelection.views?.length ? {photoViews:metadata.photoSelection.views} : {}), audio: voice, model: config.model.name, createdAt: new Date().toISOString()};
       await store.saveAnalysis(req.user.uid, analysis);
       await telemetry.event('analysis_completed', telemetry.context(req), {photo_count: images.length});
       res.status(201).json({analysis});
-    } finally {clearTimeout(timer); res.off('close', cancel); req.releaseAnalysis(); if (req.file) req.file.buffer = null;}
+    } finally {clearTimeout(timer); res.off('close', cancel); req.releaseAnalysis(); for (const file of Object.values(req.files || {}).flat()) file.buffer = null;}
   });
   router.get('/analyses/:id', async (req, res) => res.json({analysis: await store.getAnalysis(req.user.uid, req.params.id)}));
   // Persistence methods derive paths from verified identity on every operation.

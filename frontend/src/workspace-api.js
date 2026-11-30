@@ -115,7 +115,7 @@ export function readProject(value) {
         !validWindows(geometry.windows, geometry) || typeof geometry.confirmed !== 'boolean' || !object(geometry.door) ||
         !['x', 'y', 'width', 'depth'].every(key => number(geometry.door[key])) || typeof geometry.door.confirmed !== 'boolean') throw invalid();
     const {width, depth, confirmed, door} = geometry;
-    review = {analysisId, ...readPhotoViews(value.review.photoViews), inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, ...(geometry.windows ? {windows:geometry.windows.map(({wall,offset,length})=>({wall,offset,length}))} : {}), door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
+    review = {analysisId, ...readPhotoViews(value.review.photoViews), inventory: readInventory(inventory), audio: readVoice(audio), geometry: {width, depth, confirmed, ...(geometry.scaleMode === 'estimated' ? {scaleMode: 'estimated'} : {}), ...(geometry.windows ? {windows:geometry.windows.map(({wall,offset,length})=>({wall,offset,length}))} : {}), door: {x: door.x, y: door.y, width: door.width, depth: door.depth, confirmed: door.confirmed}}};
   }
   let layout;
   if (value.layout != null) {
@@ -234,9 +234,9 @@ export function createWorkspaceApi(request = apiRequest) {
         throw error;
       } finally {clearTimeout(timer); signal?.removeEventListener('abort', abort);}
     },
-    async analyze({photos, recording, signal, onStatus = () => {}}) {
-      if (!photos?.sessionId || !photos.items?.length || !recording?.blob?.size) throw new Error('Choose room photos and record a fresh voice brief first.');
-      if (recording.durationMs < mediaLimits.minDurationMs || recording.durationMs > mediaLimits.maxDurationMs || recording.blob.size > mediaLimits.maxAudioBytes) throw new Error('Record a brief between 1 second and 2 minutes, under 10 MB.');
+    async analyze({photos, recording, goal, signal, onStatus = () => {}}) {
+      if (!photos?.items?.length) throw new Error('Choose a room photo first.');
+      if (recording && (recording.durationMs < mediaLimits.minDurationMs || recording.durationMs > mediaLimits.maxDurationMs || recording.blob.size > mediaLimits.maxAudioBytes)) throw new Error('Record a brief between 1 second and 2 minutes, under 10 MB.');
       // Bound the whole request/poll sequence, including a server that never responds.
       track('analysis_started');
       const controller = new AbortController();
@@ -248,8 +248,9 @@ export function createWorkspaceApi(request = apiRequest) {
       try {
         const form = new FormData();
         const views = photos.items.filter(item => item.wall).map(({id, wall}) => ({id,wall}));
-        form.append('metadata', JSON.stringify({photoSelection: {sessionId: photos.sessionId, itemIds: photos.items.map(item => item.id), ...(views.length ? {views} : {})}, audio: {durationMs: recording.durationMs}}));
-        form.append('audio', recording.blob, recording.blob.type.startsWith('audio/mp4') ? 'voice-brief.m4a' : 'voice-brief.webm');
+        form.append('metadata', JSON.stringify({photoSelection: {sessionId: photos.sessionId || undefined, itemIds: photos.items.map(item => item.id), ...(views.length ? {views} : {})}, goal: goal?.trim() || undefined, audio: recording ? {durationMs: recording.durationMs} : undefined}));
+        if (!photos.sessionId) for (const item of photos.items) form.append('photo', item.file);
+        if (recording) form.append('audio', recording.blob, recording.blob.type.startsWith('audio/mp4') ? 'voice-brief.m4a' : 'voice-brief.webm');
         let body = await call('/api/analyses', {method: 'POST', body: form, signal: controller.signal});
         const id = body?.analysis?.id;
         if (!text(id) || !id) throw invalid();
@@ -259,7 +260,7 @@ export function createWorkspaceApi(request = apiRequest) {
           if (analysis.status === 'completed') return readAnalysis(analysis);
           if (analysis.status === 'failed') throw new Error(typeof analysis.error?.message === 'string' ? analysis.error.message : 'The room analysis could not be completed. Your inputs are still here; try again.');
           if (!['queued', 'processing'].includes(analysis.status)) throw invalid();
-          onStatus('Analyzing your photos and voice brief…');
+          onStatus(recording ? 'Analyzing your photos and voice brief…' : 'Analyzing your room photos…');
           await new Promise((resolve, reject) => {
             const canceled = () => {clearTimeout(delay); reject(new DOMException('Canceled', 'AbortError'));};
             const delay = setTimeout(() => {controller.signal.removeEventListener('abort', canceled); resolve();}, 2000);

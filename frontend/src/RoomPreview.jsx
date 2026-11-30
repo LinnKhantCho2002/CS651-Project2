@@ -88,11 +88,11 @@ export function RoomViews({children,view:editorView,onViewChange,...props}) {
   function choose(next) {setUnavailable(false);setView(next);}
   function showFloorPlan() {setUnavailable(true);setView('plan');}
   return <><div className="room-view-switch" role="group" aria-label="Room view">
-    <button type="button" aria-pressed={view==='model'} onClick={()=>choose('model')}>3D view</button>
     <button type="button" aria-pressed={view==='plan'} onClick={()=>choose('plan')}>2D floor plan</button>
+    <button type="button" aria-pressed={view==='model'} onClick={()=>choose('model')}>3D view</button>
     {props.items.some(item=>appearance(item).style==='desk')&&<button type="button" aria-pressed={view==='access'} onClick={()=>choose('access')}>Desk access</button>}
   </div>{unavailable && <p role="status">The 3D view could not load. Your floor plan is open.</p>}
   {view==='model'?<RoomPreview {...props} onUnavailable={showFloorPlan}/>:view==='plan'?children:null}
-  <DeskAccess {...props} expanded={view==='access'}/>
+  {view==='access'&&<DeskAccess {...props} expanded/>}
   {notes.length>0 && <aside className="review-uncertainty mt-3"><strong>Check the seating layout</strong><ul className="mb-0">{notes.map(note=><li key={note}>{note}</li>)}</ul></aside>}</>;
 }

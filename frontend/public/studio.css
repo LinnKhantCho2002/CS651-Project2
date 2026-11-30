@@ -78,3 +78,40 @@
 .editor-save-bar label,.editor-save-bar p,.editor-save-bar small {margin:0;font-size:14px}
 .editor-save-bar .review-uncertainty {margin-top:8px}
 .editor-save-bar .action-buttons {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+
+/* Shared disclosure treatment for the capture, review and editing tools. */
+.editor-disclosure {
+  margin-block: .75rem;
+  border-block-start: 1px solid var(--line, #c9d2ca);
+}
+.editor-disclosure > summary {
+  padding: .9rem .2rem;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--ink, #24392f);
+}
+.editor-disclosure > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.capture-content { display: grid; gap: 1rem; }
+.estimate-start {
+  padding: clamp(1rem, 3vw, 1.6rem);
+  background: #edf3eb;
+  color: #23382d;
+  border-radius: .75rem;
+}
+.estimate-start h3 { margin-top: 0; }
+.estimate-start p { max-width: 62ch; }
+
+.room-source-step:not([hidden]), .brief-columns {display:grid;grid-template-columns:1fr 1fr;gap:clamp(1rem,3vw,3rem);align-items:center}
+.room-source-step,.room-brief-step {background:#faf8f1;border-radius:1.25rem;padding:clamp(1rem,3vw,2.5rem)}
+.room-source-step .photo-import {border:0;background:transparent;box-shadow:none}
+.room-source-art,.brief-photos img {width:100%;border-radius:1rem;max-height:24rem;object-fit:cover}
+.brief-photos {display:grid;gap:.5rem}
+.room-source-step h2,.room-brief-step h2 {font:600 clamp(2rem,4vw,3.7rem)/1.02 Georgia,serif;letter-spacing:-.035em;color:#24382e}
+.device-picker {position:relative;overflow:hidden;display:inline-flex;align-items:center;padding:.55rem 1rem;border:1px solid #496450;border-radius:.5rem;background:#fff;color:#294835;cursor:pointer}
+.device-picker input {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.device-picker:focus-within {outline:3px solid #57765d}
+.room-brief-step details {margin:.7rem 0}.room-brief-step summary small,.measurement-panel summary small {font-weight:400;color:#5c675e;margin-left:.5rem}
+@media(max-width:760px){.room-source-step:not([hidden]),.brief-columns{grid-template-columns:1fr}.room-source-art{max-height:17rem}.editor-workspace .canvas-panel{display:contents}.editor-workspace .room-views,.editor-workspace .canvas-toolbar{order:0}.editor-workspace .measurement-panel{order:1}.editor-workspace .furniture-picker,.editor-workspace .layout-check{order:2}}
+
+.studio-main .piece-action {display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.5rem 0}
+@media(max-width:760px){.editor-workspace .piece-action{order:0}.editor-workspace .diagram-caption,.editor-workspace .review-uncertainty{order:1}}

@@ -9,8 +9,10 @@ export function reviewedRequirements(review) {
     return finish();
   }
   const {geometry, inventory, audio} = review;
-  if (!geometry.confirmed) conflict('room-unconfirmed', 'Confirm the room measurements.', 'review.geometry');
-  if (!geometry.door.confirmed) conflict('door-unconfirmed', 'Confirm the doorway clearance.', 'review.geometry.door');
+  if (geometry.scaleMode === 'estimated' && (!geometry.confirmed || !geometry.door.confirmed))
+    entry(constraints, 'estimated-scale', 'Use the draft dimensions for planning. Verify real sizes and doorway clearance before moving furniture.', 'review.geometry');
+  if (geometry.scaleMode !== 'estimated' && !geometry.confirmed) conflict('room-unconfirmed', 'Confirm the room measurements.', 'review.geometry');
+  if (geometry.scaleMode !== 'estimated' && !geometry.door.confirmed) conflict('door-unconfirmed', 'Confirm the doorway clearance.', 'review.geometry.door');
   if (geometry.confirmed) {
     entry(constraints, 'room-width', `Room width is ${geometry.width} m.`, 'review.geometry.width');
     entry(constraints, 'room-depth', `Room depth is ${geometry.depth} m.`, 'review.geometry.depth');
