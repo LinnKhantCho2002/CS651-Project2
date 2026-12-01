@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
-import {AuthProvider, useSession, apiRequest} from './auth.jsx';
+import {accountLabel, AuthProvider, useSession, apiRequest} from './auth.jsx';
 import {Navigation, Footer} from './components.jsx';
 import {activityLabels, ga4EventLabels} from '../../shared/analytics-events.js';
 
@@ -88,7 +88,7 @@ function Reports() {
 
 function Dashboard() {
   const {user, loading, error} = useSession();
-  return <><Navigation/><main id="main-content" tabIndex={-1} className="container analytics-page">
+  return <><Navigation account={loading ? "Account" : accountLabel(user)}/><main id="main-content" tabIndex={-1} className="container analytics-page">
     <div className="analytics-heading"><h1>Analytics</h1><a href="app.html">Back to Roomwise</a></div>
     {loading ? <p role="status">Checking your account…</p> : user ? <Reports key={user.uid}/> : <section className="panel analytics-status">
       <p>{error || 'Sign in with an authorized Roomwise account to see reports.'}</p><a className="btn btn-primary" href="login.html">Sign in</a>
