@@ -1,7 +1,7 @@
 import React from 'react';
 export const homeUrl = 'https://cs651-roomwise-lcho-fd7932e.s3.us-east-1.amazonaws.com/index.html';
 
-export function Navigation({active}) {
+export function Navigation({active, account = 'Account'}) {
   const pages = [['Home',homeUrl], ['About','about.html'], ['Contact','contact.html'], ['App','app.html'], ['Login','login.html']];
   function skipNavigation(event) {
     // The planner uses the URL fragment to switch views. Preserve the open view.
@@ -19,7 +19,7 @@ export function Navigation({active}) {
           <ul className="navbar-nav ms-auto">{pages.map(([label,url])=>
             <li className="nav-item" key={label}>
               <a className={'nav-link '+(active===label?'active ':'')+(label==='Login'?'login-link':'')}
-                aria-current={active===label?'page':undefined} href={url}>{label}</a>
+                aria-current={active===label?'page':undefined} href={url}>{label === 'Login' ? account : label}</a>
             </li>
           )}</ul>
         </div>

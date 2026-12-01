@@ -2,15 +2,24 @@ import React, {createContext, useContext, useEffect, useState} from 'react';
 import {initializeAnalytics, analyticsHeaders, installErrorReporting, reportFailure, track} from './telemetry.js';
 import {getApps, initializeApp} from 'firebase/app';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut} from 'firebase/auth';
+export function accountLabel(user) {
+  return user ? user.displayName?.trim() || user.email || 'Signed in' : 'Login';
+}
+
+export async function loadPublicClient() {
+  const response = await fetch('/api/config');
+  if (!response.ok) throw new Error('Roomwise could not load sign-in settings. Refresh to try again.');
+  const config = await response.json();
+  initializeAnalytics(config);
+  const auth = config.firebase ? getAuth(getApps()[0] || initializeApp(config.firebase)) : null;
+  return {auth, config};
+}
+
 let initialization;
 async function getClient() {
   if (!initialization) initialization = (async () => {
-    const response = await fetch('/api/config');
-    if (!response.ok) throw new Error('Roomwise could not load sign-in settings. Refresh to try again.');
-    const config = await response.json();
-    initializeAnalytics(config);
-    if (!config.firebase) return {auth: null, config};
-    const app = getApps()[0] || initializeApp(config.firebase), auth = getAuth(app);
+    const {auth, config} = await loadPublicClient();
+    if (!auth) return {auth, config};
     await auth.authStateReady();
     let loginError = '';
     const currentUrl = new URL(location.href), result = currentUrl.searchParams.get('signin');
@@ -112,5 +121,5 @@ export function SessionBar({beforeLeave}) {
     return () => {disposed = true;};
   }, [session.user?.uid]);
   async function leave() {if (beforeLeave && !beforeLeave()) return; setBusy(true); try {await session.logout();} catch {setMessage('Signed out. The server connection could not be cleared and will expire automatically.');} finally {setBusy(false);}}
-  return <section className="panel session-bar" aria-label="Roomwise account" data-verified-uid={verifiedUser?.uid}><div><strong>{session.loading ? 'Checking your account…' : session.user ? session.user.displayName || session.user.email || 'Signed in' : 'Explore the example room'}</strong><p className="small muted mb-0">{session.user ? session.user.email : session.configured ? 'Sign in to import your room photos.' : 'Google sign-in is currently unavailable.'}</p>{session.user && <p className="small mb-0" role="status">{verificationError || (verifiedUser ? 'Account verified.' : 'Verifying your account…')}</p>}{(message || session.error) && <p role="status">{message || session.error}</p>}</div>{session.user ? <div className="d-flex gap-2 flex-wrap">{verifiedUser?.analytics && <a className="btn btn-outline-primary" href="analytics.html">Analytics</a>}<button className="btn btn-outline-primary" disabled={busy} onClick={leave}>{busy ? 'Signing out…' : 'Sign out'}</button></div> : <a className="btn btn-outline-primary" href="login.html">Sign in</a>}</section>;
+  return <section className="panel session-bar" aria-label="Roomwise account" data-verified-uid={verifiedUser?.uid}><div><strong>{session.loading ? 'Checking your account…' : session.user ? accountLabel(session.user) : 'Explore the example room'}</strong><p className="small muted mb-0">{session.user ? session.user.email : session.configured ? 'Sign in to import your room photos.' : 'Google sign-in is currently unavailable.'}</p>{session.user && <p className="small mb-0" role="status">{verificationError || (verifiedUser ? 'Account verified.' : 'Verifying your account…')}</p>}{(message || session.error) && <p role="status">{message || session.error}</p>}</div>{session.user ? <div className="d-flex gap-2 flex-wrap">{verifiedUser?.analytics && <a className="btn btn-outline-primary" href="analytics.html">Analytics</a>}<button className="btn btn-outline-primary" disabled={busy} onClick={leave}>{busy ? 'Signing out…' : 'Sign out'}</button></div> : <a className="btn btn-outline-primary" href="login.html">Sign in</a>}</section>;
 }
